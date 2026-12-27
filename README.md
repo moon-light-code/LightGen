@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/moon-light-code/LightGen/releases">
-    <img src="https://img.shields.io/badge/Download%20Latest%20Beta%20APK-v1.0.0--beta.1-f5f5f7?style=for-the-badge&labelColor=0b0b0b" alt="Download Latest Beta APK" />
+    <img src="https://img.shields.io/badge/Download%20Latest%20Beta%20APK-v1.0.0--beta-f5f5f7?style=for-the-badge&labelColor=0b0b0b" alt="Download Latest Beta APK" />
   </a>
   <a href="https://github.com/moon-light-code/LightGen/issues/new/choose">
     <img src="https://img.shields.io/badge/Report%20a%20Bug-GitHub%20Issues-161616?style=for-the-badge&labelColor=0b0b0b" alt="Report a Bug" />
@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <sub><b>v1.0.0-beta.1</b> &mdash; Pure monochrome Obsidian Black &amp; White Liquid Glass UI, native C++ GLES/Vulkan hardware probe &amp; optical synthesis engine, 3-tier Compatibility Verdict, Deep Booster, Live Metrics HUD, Tactical Crosshair, Per-Game Auto Profiles, and Private Vault.</sub><br />
+  <sub><b>v1.0.0-beta</b> &mdash; Pure monochrome Obsidian Black &amp; White Liquid Glass UI, native C++ GLES/Vulkan hardware probe &amp; optical synthesis engine, 3-tier Compatibility Verdict, Deep Booster, Live Metrics HUD, Tactical Crosshair, Per-Game Auto Profiles, and Private Vault.</sub><br />
   <sub><b>IMPORTANT &mdash; Turn OFF Your Phone's Gaming Overlay:</b> Disable <b>Game Turbo</b>, <b>Game Booster</b>, <b>Games Toolkit</b>, <b>Ultra Game Mode</b>, <b>Moto Gametime</b>, <b>Game Genie</b>, <b>XArena / Game Mode</b>, FPS counters, and chat bubbles before using LightGen &mdash; competing overlays fight LightGen while it synthesizes frames and can cause stutter, flicker, or FPS drops.</sub><br />
   <sub><b>COOLER RECOMMENDED FOR FRAME GENERATION:</b> Generating higher FPS (<code>2&times;</code> / <code>3&times;</code>) increases GPU and display work, which naturally raises battery drain and heat. An active phone cooler keeps temps low, prevents thermal throttling, protects battery health, and holds boosted FPS steady.</sub><br />
   <sub><b>FULLY SUPPORTED</b> &mdash; Snapdragon Adreno 7xx / 8xx (7+ Gen 2, 7 / 7+ Gen 3, 8 Gen 1&ndash;3, 8s Gen 3 / 4, 8 Elite) &middot; MediaTek Dimensity 8000 / 9000 (8100&ndash;9400) &middot; Samsung Exynos Xclipse (1480, 1580, 2200, 2400+)<br />
