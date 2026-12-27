@@ -47,8 +47,8 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/*.apk dist/LightGen-debug.apk
-          cp app/build/outputs/apk/release/*.apk dist/LightGen-v1.0.0-beta.1.apk
-          (cd dist && sha256sum LightGen-v1.0.0-beta.1.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/release/*.apk dist/LightGen-v1.0.0-beta.apk
+          (cd dist && sha256sum LightGen-v1.0.0-beta.apk > SHA256SUMS.txt)
           ls -la dist/
 
       - name: Upload LightGen APKs
@@ -65,13 +65,13 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$TAG" == "main" ]]; then
-            TAG="v1.0.0-beta.1"
+            TAG="v1.0.0-beta"
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/LightGen-v1.0.0-beta.1.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/LightGen-v1.0.0-beta.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist/LightGen-v1.0.0-beta.1.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/LightGen-v1.0.0-beta.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt \
               --target "${GITHUB_SHA}" \
               --title "LightGen $TAG" \
-              --notes "LightGen $TAG — Obsidian Black & White Liquid Glass Android frame synthesis & gaming performance suite. Download \`LightGen-v1.0.0-beta.1.apk\` below."
+              --notes "LightGen $TAG — Obsidian Black & White Liquid Glass Android frame synthesis & gaming performance suite. Download \`LightGen-v1.0.0-beta.apk\` below."
           fi
