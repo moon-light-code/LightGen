@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LightGen</string>
+    <string name="overlay_channel_name">LightGen Engine</string>
+    <string name="pairing_channel_name">Wireless Debugging Pairing</string>
+</resources>
