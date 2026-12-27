@@ -1,0 +1,11 @@
+{
+  "versionName": "1.0.0-beta.1",
+  "versionCode": 1,
+  "tag": "v1.0.0-beta.1",
+  "releaseUrl": "https://github.com/moon-light-code/LightGen/releases/tag/v1.0.0-beta.1",
+  "apkUrl": "https://github.com/moon-light-code/LightGen/releases/download/v1.0.0-beta.1/LightGen-v1.0.0-beta.1.apk",
+  "changelog": [
+    "Initial LightGen release with Obsidian Black & White Liquid Glass UI, native C++ GLES/Vulkan hardware probe, In-Game Floating Command Dock, Deep Booster, Metrics HUD, Tactical Crosshair, and Games Vault."
+  ],
+  "prerelease": true
+}
