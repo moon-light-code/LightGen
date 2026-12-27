@@ -2,7 +2,7 @@
 
 All notable changes to **LightGen** are documented in this file.
 
-## v1.0.0-beta.1 (Open Beta) — 2026-12-27
+## v1.0.0-beta (Open Beta) — 2026-12-27
 
 Initial clean-room release of **LightGen** (`github.com/moon-light-code/LightGen`):
 
