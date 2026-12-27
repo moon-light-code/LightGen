@@ -1,0 +1,73 @@
+name: Bug Report
+description: Report a crash, glitch, or incorrect behavior in LightGen.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing LightGen. Please fill out every field so the issue can be reproduced quickly.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone Model
+      placeholder: e.g. POCO F5
+    validations:
+      required: true
+  - type: input
+    id: soc
+    attributes:
+      label: SoC / Processor
+      placeholder: e.g. Snapdragon 7+ Gen 2 (Adreno 725)
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android Version & ROM
+      placeholder: e.g. Android 15
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game Tested
+      placeholder: e.g. PUBG MOBILE (com.tencent.ig)
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: LightGen Frame Mode
+      options:
+        - 3x
+        - 2x
+        - Custom
+        - OFF (visual only)
+        - Not in-game (app UI issue)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open LightGen and arm the engine
+        2. Launch the game
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: device_report
+    attributes:
+      label: LightGen Device Report
+      description: Open Settings inside LightGen, tap "Copy Device Report", and paste the full text here.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or Extra Notes
+    validations:
+      required: false
