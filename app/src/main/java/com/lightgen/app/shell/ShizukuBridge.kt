@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
 
 object ShizukuBridge {
 
@@ -26,6 +28,9 @@ object ShizukuBridge {
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _rootGranted = MutableStateFlow(false)
+    val rootGranted: StateFlow<Boolean> = _rootGranted.asStateFlow()
 
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
@@ -103,6 +108,21 @@ object ShizukuBridge {
         }
     }
 
+    fun tryDirectRoot(): Boolean {
+        val ok = runCatching {
+            val proc = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
+            val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
+            proc.waitFor() == 0 && out.contains("uid=0")
+        }.getOrDefault(false)
+        _rootGranted.value = ok
+        if (ok) {
+            runCatching {
+                ProcessBuilder("su", "-c", "settings put global maximum_obscuring_opacity_for_touch 1.0").start()
+            }
+        }
+        return ok
+    }
+
     fun requestPermissionOrOpenManager(context: Context): Boolean {
         refreshStatus()
         if (!_isRunning.value) {
@@ -131,8 +151,14 @@ object ShizukuBridge {
     }
 
     fun forceStopPackage(packageName: String): Boolean {
-        val svc = shellService ?: return false
-        return runCatching { svc.forceStopPackage(packageName) == 0 }.getOrDefault(false)
+        val svc = shellService
+        if (svc != null) {
+            return runCatching { svc.forceStopPackage(packageName) == 0 }.getOrDefault(false)
+        }
+        if (_rootGranted.value && SAFE_PKG.matches(packageName)) {
+            return runCatching { ProcessBuilder("su", "-c", "am force-stop $packageName").start().waitFor() == 0 }.getOrDefault(false)
+        }
+        return false
     }
 
     fun trimCaches(): Boolean {
@@ -144,8 +170,19 @@ object ShizukuBridge {
     }
 
     fun setRefreshRateLock(hz: Int): Boolean {
-        val svc = shellService ?: return false
-        return runCatching { svc.setRefreshRateLock(hz) == 0 }.getOrDefault(false)
+        val svc = shellService
+        if (svc != null) {
+            return runCatching { svc.setRefreshRateLock(hz) == 0 }.getOrDefault(false)
+        }
+        if (_rootGranted.value) {
+            val cmd = if (hz <= 0) {
+                "settings delete system min_refresh_rate; settings delete system peak_refresh_rate; settings delete system user_refresh_rate"
+            } else {
+                "settings put system min_refresh_rate $hz; settings put system peak_refresh_rate $hz; settings put system user_refresh_rate $hz"
+            }
+            return runCatching { ProcessBuilder("su", "-c", cmd).start().waitFor() == 0 }.getOrDefault(false)
+        }
+        return false
     }
 
     fun setAppHiddenInVault(packageName: String, hidden: Boolean): Boolean {
@@ -165,4 +202,6 @@ object ShizukuBridge {
             true
         }.getOrDefault(false)
     }
+
+    private val SAFE_PKG = Regex("^[a-zA-Z0-9_.]+$")
 }
