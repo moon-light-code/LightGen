@@ -2,7 +2,9 @@ package com.lightgen.app.engine
 
 import com.lightgen.app.data.CompatibilityVerdict
 import com.lightgen.app.data.HardwareTier
+import com.lightgen.app.data.LightGenConstants
 import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.VisualFilter
 import org.json.JSONObject
 
 object NativeEngineBridge {
@@ -16,6 +18,8 @@ object NativeEngineBridge {
         }.getOrDefault(false)
     }
 
+    fun isLibraryLoaded(): Boolean = libraryLoaded
+
     fun runHardwareProbe(): ProbeInfo {
         if (!libraryLoaded) {
             return ProbeInfo(
@@ -24,7 +28,9 @@ object NativeEngineBridge {
                 tier = HardwareTier.ECONOMY,
                 verdict = CompatibilityVerdict.BETA,
                 recommendedAutoFlowCap = 35,
-                notes = "Native graphics library unavailable in current host environment."
+                isLowEndCapped2x = true,
+                notes = "Native graphics library unavailable in current host environment.",
+                schemaVersion = LightGenConstants.PROBE_SCHEMA_VERSION
             )
         }
         return runCatching {
@@ -44,13 +50,18 @@ object NativeEngineBridge {
                 tier = HardwareTier.entries[tierIdx],
                 verdict = CompatibilityVerdict.entries[verdictIdx],
                 recommendedAutoFlowCap = j.optInt("recommendedAutoFlowCap", 35),
-                notes = j.optString("notes", "")
+                isLowEndCapped2x = j.optBoolean("isLowEndCapped2x", false),
+                frameGenBlockedReason = j.optString("frameGenBlockedReason", ""),
+                notes = j.optString("notes", ""),
+                schemaVersion = LightGenConstants.PROBE_SCHEMA_VERSION
             )
         }.getOrElse {
             ProbeInfo(
                 tier = HardwareTier.ECONOMY,
                 verdict = CompatibilityVerdict.BETA,
-                notes = "Hardware probe fallback active."
+                isLowEndCapped2x = true,
+                notes = "Hardware probe fallback active.",
+                schemaVersion = LightGenConstants.PROBE_SCHEMA_VERSION
             )
         }
     }
@@ -63,7 +74,9 @@ object NativeEngineBridge {
         effectiveFlowCap: Int,
         sharpnessPct: Int,
         hdrVibrancePct: Int,
-        paused: Boolean
+        visualFilter: VisualFilter = VisualFilter.OFF,
+        lowLatencyMode: Boolean = false,
+        paused: Boolean = false
     ) {
         if (libraryLoaded) {
             nativeUpdateConfig(
@@ -72,6 +85,8 @@ object NativeEngineBridge {
                 effectiveFlowCap,
                 sharpnessPct,
                 hdrVibrancePct,
+                visualFilter.ordinal,
+                lowLatencyMode,
                 paused
             )
         }
@@ -97,6 +112,8 @@ object NativeEngineBridge {
         effectiveFlowCap: Int,
         sharpnessPct: Int,
         hdrVibrancePct: Int,
+        visualFilterMode: Int,
+        lowLatencyMode: Boolean,
         paused: Boolean
     )
 
