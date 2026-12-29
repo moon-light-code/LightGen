@@ -1,11 +1,16 @@
 {
-  "versionName": "1.0.0-beta",
-  "versionCode": 1,
-  "tag": "v1.0.0-beta",
-  "releaseUrl": "https://github.com/moon-light-code/LightGen/releases/tag/v1.0.0-beta",
-  "apkUrl": "https://github.com/moon-light-code/LightGen/releases/download/v1.0.0-beta/LightGen-v1.0.0-beta.apk",
+  "versionName": "1.0.0",
+  "versionCode": 2,
+  "tag": "v1.0.0",
+  "releaseUrl": "https://github.com/moon-light-code/LightGen/releases/tag/v1.0.0",
+  "apkUrl": "https://github.com/moon-light-code/LightGen/releases/download/v1.0.0/LightGen-v1.0.0.apk",
+  "sha256SumsUrl": "https://github.com/moon-light-code/LightGen/releases/download/v1.0.0/SHA256SUMS.txt",
   "changelog": [
-    "Initial LightGen release with Obsidian Black & White Liquid Glass UI, native C++ GLES/Vulkan hardware probe, In-Game Floating Command Dock, Deep Booster, Metrics HUD, Tactical Crosshair, and Games Vault."
+    "Official LightGen v1.0.0 release — removes all beta labels and graduates the full Obsidian Black & Pearl White Liquid Glass interface.",
+    "7 live visual filters: Shadow / Night-Vision, Tactical Edge, True OLED Black, Anime / Cel-Shaded, Cyberpunk, Thermal Scope, and Eye-Care Warm — sharper, single-blend, and NaN-safe.",
+    "Ultra-light H.265 Screen Recorder (192 kbps AAC audio, Clean gameplay toggle) and 1-tap Clean Screenshot capture.",
+    "Smart background updater with SHA-256 verification, What's New dialog, Fair-Play Pure Display Mode, Anti-Cheat Audit, and Live Self-Test.",
+    "Strict hardware verification with sealed 2x low-end cap, Samsung Galaxy A56 (Exynos 1580 / Xclipse 540) tuning, PING metric toggle, Seasonal Snow, and unified Competitive Low Latency layout."
   ],
-  "prerelease": true
+  "prerelease": false
 }

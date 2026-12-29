@@ -1,8 +1,9 @@
 # Third-Party Notices
 
-LightGen is open-source software hosted at [https://github.com/moon-light-code/LightGen](https://github.com/moon-light-code/LightGen).
+LightGen is maintained exclusively on [github.com/moon-light-code/LightGen](https://github.com/moon-light-code/LightGen).
 
 ## Open-Source Components
 
-- **AndroidX / Jetpack Compose & Kotlin Standard Library** — Apache License, Version 2.0.
-- **Shizuku API & Provider (`dev.rikka.shizuku`)** — Apache License, Version 2.0.
+- **AndroidX, Jetpack Compose & Kotlin Standard Library** — Apache License 2.0.
+- **Shizuku API** (`dev.rikka.shizuku:api`, `provider`) — Apache License 2.0.
+- **Android NDK / C++ Standard Library & Vulkan / GLES3 Headers** — Apache License 2.0.
