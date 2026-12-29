@@ -32,6 +32,74 @@ enum class FlowScaleOption(val label: String, val percent: Int) {
     P100("100%", 100)
 }
 
+enum class VisualFilter(
+    val shortLabel: String,
+    val displayName: String,
+    val isTactical: Boolean
+) {
+    OFF("OFF", "Off", false),
+    NIGHT("NIGHT", "Shadow / Night-Vision", true),
+    EDGE("EDGE", "Tactical Edge", true),
+    OLED("OLED", "True OLED Black", false),
+    ANIME("ANIME", "Anime / Cel-Shaded", false),
+    CYBER("CYBER", "Cyberpunk", false),
+    THERMAL("THERMAL", "Thermal Scope", true),
+    WARM("WARM", "Eye-Care Warm", false)
+}
+
+enum class RecorderResolution(val label: String, val shortEdgePx: Int) {
+    P480("480P", 480),
+    P720("720P", 720),
+    P1080("1080P", 1080),
+    NATIVE("NATIVE", 0)
+}
+
+enum class RecorderFps(val label: String, val fps: Int) {
+    FPS30("30", 30),
+    FPS60("60", 60),
+    FPS90("90", 90),
+    FPS120("120", 120)
+}
+
+enum class RecorderCodec(val label: String) {
+    H264("H.264"),
+    H265("H.265")
+}
+
+enum class RecorderFpsSource(val label: String) {
+    LGFG_FPS("LG-FG FPS"),
+    ORIGINAL("ORIGINAL")
+}
+
+enum class RecorderAudioSource(val label: String) {
+    GAME("GAME"),
+    MIC("MIC"),
+    BOTH("BOTH"),
+    MUTE("MUTE")
+}
+
+data class RecorderSettings(
+    val resolution: RecorderResolution = RecorderResolution.P1080,
+    val fps: RecorderFps = RecorderFps.FPS60,
+    val codec: RecorderCodec = RecorderCodec.H265,
+    val fpsSource: RecorderFpsSource = RecorderFpsSource.LGFG_FPS,
+    val audioSource: RecorderAudioSource = RecorderAudioSource.GAME,
+    val cleanGameplayHideHud: Boolean = false
+)
+
+data class RecorderStatus(
+    val isRecording: Boolean = false,
+    val elapsedSec: Int = 0,
+    val lastOutputLabel: String = "",
+    val error: String? = null
+)
+
+data class SafetySettings(
+    val fairPlayPureMode: Boolean = false,
+    val autoFairPlayCompetitive: Boolean = false,
+    val seasonalSnow: Boolean = false
+)
+
 enum class HudAccent(val label: String, val colorHex: Long) {
     PEARL_WHITE("PEARL WHITE", 0xFFF5F5F7),
     SKY_ICE("SKY ICE", 0xFF7DD3FC),
@@ -76,9 +144,9 @@ enum class HardwareTier {
 }
 
 enum class CompatibilityVerdict(val title: String, val badge: String) {
-    GUARANTEED("Guaranteed \u00B7 Verified Working", "GUARANTEED"),
-    BETA("May Not Work \u00B7 Beta", "BETA"),
-    LIGHTWEIGHT("Lightweight Mode \u00B7 Perf Only", "LIGHTWEIGHT")
+    GUARANTEED("Guaranteed \u00B7 Verified Working", "VERIFIED"),
+    BETA("Driver Check", "CHECK"),
+    LIGHTWEIGHT("Not Working \u00B7 Unsupported", "UNSUPPORTED")
 }
 
 enum class BridgeStatus(val label: String) {
@@ -99,18 +167,27 @@ data class ProbeInfo(
     val tier: HardwareTier = HardwareTier.ECONOMY,
     val verdict: CompatibilityVerdict = CompatibilityVerdict.GUARANTEED,
     val recommendedAutoFlowCap: Int = 35,
-    val notes: String = ""
+    val isLowEndCapped2x: Boolean = false,
+    val frameGenBlockedReason: String = "",
+    val notes: String = "",
+    val schemaVersion: Int = LightGenConstants.PROBE_SCHEMA_VERSION
 ) {
     val vulkanLabel: String
         get() = if (hasVulkan) "Vulkan $vulkanMajor.$vulkanMinor" else "GLES 3.x"
+
+    val isFrameGenBlocked: Boolean
+        get() = frameGenBlockedReason.isNotBlank() || tier == HardwareTier.LIGHTWEIGHT
 }
 
 data class EngineSettings(
-    val multiplierMode: MultiplierMode = MultiplierMode.X3,
-    val customMultiplier: Float = 2.5f,
+    val multiplierMode: MultiplierMode = MultiplierMode.X2,
+    val customMultiplier: Float = 2.0f,
+    val lowLatencyEnabled: Boolean = false,
     val flowScale: FlowScaleOption = FlowScaleOption.AUTO,
-    val sharpnessPct: Int = 0,
-    val hdrVibrancePct: Int = 0,
+    val sharpnessPct: Int = 50,
+    val hdrVibranceEnabled: Boolean = false,
+    val hdrVibrancePct: Int = 50,
+    val visualFilter: VisualFilter = VisualFilter.OFF,
     val refreshRateLockHz: Int = 0, // 0 = AUTO
     val focusDnd: Boolean = false,
     val focusBrightnessLock: Boolean = false,
@@ -133,6 +210,22 @@ data class EngineSettings(
             MultiplierMode.X3 -> "3.0\u00D7"
             MultiplierMode.CUSTOM -> String.format("%.1f\u00D7", customMultiplier)
         }
+
+    fun effectivePolicyApplied(probe: ProbeInfo, fairPlayActive: Boolean): EngineSettings {
+        var adjusted = this
+        if (probe.isFrameGenBlocked) {
+            adjusted = adjusted.copy(multiplierMode = MultiplierMode.OFF)
+        } else if (probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY) {
+            val cappedMode = if (adjusted.multiplierMode == MultiplierMode.X3) MultiplierMode.X2 else adjusted.multiplierMode
+            val cappedCustom = adjusted.customMultiplier.coerceAtMost(2.0f)
+            adjusted = adjusted.copy(multiplierMode = cappedMode, customMultiplier = cappedCustom)
+        }
+        if (fairPlayActive) {
+            val cleanFilter = if (adjusted.visualFilter.isTactical) VisualFilter.OFF else adjusted.visualFilter
+            adjusted = adjusted.copy(visualFilter = cleanFilter, mistouchGuard = false)
+        }
+        return adjusted
+    }
 }
 
 data class BoosterSettings(
@@ -157,6 +250,7 @@ data class MetricsSettings(
     val showTemp: Boolean = false,
     val showPower: Boolean = false,
     val showGraph: Boolean = true,
+    val showPing: Boolean = false,
     val accent: HudAccent = HudAccent.PEARL_WHITE,
     val backdropHazePct: Int = 0,
     val layout: HudLayout = HudLayout.PILL,
@@ -186,10 +280,10 @@ data class GameProfile(
     val packageName: String,
     val appName: String,
     val hiddenInVault: Boolean = false,
-    val multiplierMode: MultiplierMode = MultiplierMode.X3,
-    val customMultiplier: Float = 2.5f,
+    val multiplierMode: MultiplierMode = MultiplierMode.X2,
+    val customMultiplier: Float = 2.0f,
     val flowScale: FlowScaleOption = FlowScaleOption.AUTO,
-    val sharpnessPct: Int = 0,
+    val sharpnessPct: Int = 50,
     val hdrVibrancePct: Int = 0,
     val refreshRateLockHz: Int = 0,
     val autoBoost: Boolean = true,
@@ -222,6 +316,7 @@ data class TelemetrySnapshot(
     val activeBgApps: Int = 0,
     val tempC: Int = 0,
     val powerW: Float = 0f,
+    val pingMs: Int = 0,
     val refreshHz: Int = 60,
     val activeForegroundApp: String = ""
 )
@@ -232,7 +327,23 @@ data class UpdateCheckResult(
     val latestVersionName: String = "",
     val latestVersionCode: Int = 0,
     val releaseUrl: String = LightGenConstants.GITHUB_RELEASES_URL,
+    val apkUrl: String = "",
+    val apkSha256: String = "",
+    val changelog: List<String> = emptyList(),
+    val downloading: Boolean = false,
     val error: String? = null
+)
+
+data class SelfTestItem(
+    val name: String,
+    val passed: Boolean,
+    val detail: String
+)
+
+data class SelfTestReport(
+    val passedCount: Int,
+    val totalCount: Int,
+    val items: List<SelfTestItem>
 )
 
 data class PermissionSummary(
@@ -240,7 +351,8 @@ data class PermissionSummary(
     val batteryUnrestricted: Boolean = false,
     val overlayGranted: Boolean = false,
     val shizukuRunning: Boolean = false,
-    val shizukuGranted: Boolean = false
+    val shizukuGranted: Boolean = false,
+    val rootGranted: Boolean = false
 ) {
     val grantedCount: Int
         get() = listOf(notificationsGranted, batteryUnrestricted, overlayGranted).count { it }

@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">LightGen</string>
     <string name="overlay_channel_name">LightGen Engine</string>
+    <string name="recorder_channel_name">LightGen Screen Recorder</string>
     <string name="pairing_channel_name">Wireless Debugging Pairing</string>
 </resources>

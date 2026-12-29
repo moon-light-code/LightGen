@@ -57,6 +57,7 @@ fun BoosterScreen(
     telemetry: TelemetrySnapshot,
     installedApps: List<InstalledAppInfo>,
     isBoosting: Boolean,
+    fairPlayActive: Boolean,
     onBoostNow: () -> Unit,
     onUpdateSettings: (BoosterSettings) -> Unit
 ) {
@@ -116,9 +117,14 @@ fun BoosterScreen(
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
+            val freedStr = if (settings.lastBoostFreedMb >= 1024) {
+                String.format("+%.2f GB RAM", settings.lastBoostFreedMb / 1024f)
+            } else {
+                "+${settings.lastBoostFreedMb} MB RAM"
+            }
             Text(
                 text = if (settings.lastBoostStoppedApps > 0) {
-                    "Stopped ${settings.lastBoostStoppedApps} apps \u00B7 +${settings.lastBoostFreedMb} MB RAM \u00B7 ${settings.lastBoostCacheMb} MB cache \u00B7 ${settings.lastBoostDurationSec} s"
+                    "Stopped ${settings.lastBoostStoppedApps} apps \u00B7 $freedStr \u00B7 ${settings.lastBoostCacheMb} MB cache \u00B7 ${settings.lastBoostDurationSec} s"
                 } else {
                     "Ready \u00B7 select target background apps below"
                 },
@@ -142,14 +148,22 @@ fun BoosterScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Runs before a game starts, skipping that game",
+                        text = if (fairPlayActive) {
+                            "Locked off while Fair-Play Mode is active"
+                        } else {
+                            "Runs before a game starts, skipping that game"
+                        },
                         color = LightGenColors.DimText,
                         fontSize = 12.sp
                     )
                 }
                 ObsidianToggle(
-                    checked = settings.autoBoostOnLaunch,
-                    onCheckedChange = { onUpdateSettings(settings.copy(autoBoostOnLaunch = it)) }
+                    checked = !fairPlayActive && settings.autoBoostOnLaunch,
+                    onCheckedChange = {
+                        if (!fairPlayActive) {
+                            onUpdateSettings(settings.copy(autoBoostOnLaunch = it))
+                        }
+                    }
                 )
             }
 

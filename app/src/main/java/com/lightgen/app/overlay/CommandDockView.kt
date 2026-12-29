@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import com.lightgen.app.data.BoosterSettings
 import com.lightgen.app.data.CrosshairColor
 import com.lightgen.app.data.CrosshairSettings
@@ -21,10 +22,14 @@ import com.lightgen.app.data.CrosshairShape
 import com.lightgen.app.data.DockTab
 import com.lightgen.app.data.EngineSettings
 import com.lightgen.app.data.FlowScaleOption
+import com.lightgen.app.data.HardwareTier
 import com.lightgen.app.data.HudAccent
 import com.lightgen.app.data.MetricsSettings
 import com.lightgen.app.data.MultiplierMode
+import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.RecorderStatus
 import com.lightgen.app.data.TelemetrySnapshot
+import com.lightgen.app.data.VisualFilter
 
 @SuppressLint("ViewConstructor")
 class CommandDockView(
@@ -33,7 +38,9 @@ class CommandDockView(
     private val onUpdateEngine: (EngineSettings) -> Unit,
     private val onUpdateMetrics: (MetricsSettings) -> Unit,
     private val onUpdateCrosshair: (CrosshairSettings) -> Unit,
-    private val onBoostNow: () -> Unit
+    private val onBoostNow: () -> Unit,
+    private val onToggleRecord: () -> Unit,
+    private val onCleanScreenshot: () -> Unit
 ) : FrameLayout(context) {
 
     private var activeTab = DockTab.FRAME_GEN
@@ -41,6 +48,9 @@ class CommandDockView(
     private var metrics = OverlayStateBus.metricsSettings.value
     private var crosshair = OverlayStateBus.crosshairSettings.value
     private var booster = OverlayStateBus.boosterSettings.value
+    private var recorderStatus = OverlayStateBus.recorderStatus.value
+    private var probe = OverlayStateBus.probeInfo.value
+    private var fairPlayActive = OverlayStateBus.fairPlayActive.value
     private var telemetry = OverlayStateBus.telemetry.value
     private var gameLabel = OverlayStateBus.activeGameLabel.value
 
@@ -49,7 +59,7 @@ class CommandDockView(
     private val tabButtons = mutableMapOf<DockTab, TextView>()
 
     init {
-        val w = OverlayUiKit.dp(context, 326)
+        val w = OverlayUiKit.dp(context, 330)
         layoutParams = LayoutParams(w, LayoutParams.WRAP_CONTENT)
         background = OverlayUiKit.roundedRect(
             fill = Color.argb(242, 16, 17, 21),
@@ -66,7 +76,6 @@ class CommandDockView(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
 
-        // Top Telemetry Header Row
         val headerWrap = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT,
@@ -96,7 +105,6 @@ class CommandDockView(
         headerWrap.addView(closeBtn)
         root.addView(headerWrap)
 
-        // Divider + 4-Tab Bar (LG-FG / METRICS / BOOST / AIM)
         val tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -133,7 +141,7 @@ class CommandDockView(
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT,
-                OverlayUiKit.dp(context, 228)
+                OverlayUiKit.dp(context, 246)
             )
             isVerticalScrollBarEnabled = false
         }
@@ -155,21 +163,33 @@ class CommandDockView(
         metricsSettings: MetricsSettings,
         crosshairSettings: CrosshairSettings,
         boosterSettings: BoosterSettings,
+        recorderStatus: RecorderStatus,
+        probeInfo: ProbeInfo,
+        fairPlay: Boolean,
         snapshot: TelemetrySnapshot,
         activeGame: String
     ) {
         val tabStructureChanged =
             this.engine.multiplierMode != engineSettings.multiplierMode ||
                 this.engine.flowScale != engineSettings.flowScale ||
+                this.engine.visualFilter != engineSettings.visualFilter ||
+                this.engine.lowLatencyEnabled != engineSettings.lowLatencyEnabled ||
                 this.metrics != metricsSettings ||
                 this.crosshair.shape != crosshairSettings.shape ||
                 this.crosshair.color != crosshairSettings.color ||
-                this.booster.lastBoostStoppedApps != boosterSettings.lastBoostStoppedApps
+                this.crosshair.enabled != crosshairSettings.enabled ||
+                this.booster.lastBoostStoppedApps != boosterSettings.lastBoostStoppedApps ||
+                this.recorderStatus.isRecording != recorderStatus.isRecording ||
+                this.recorderStatus.elapsedSec != recorderStatus.elapsedSec ||
+                this.fairPlayActive != fairPlay
 
         this.engine = engineSettings
         this.metrics = metricsSettings
         this.crosshair = crosshairSettings
         this.booster = boosterSettings
+        this.recorderStatus = recorderStatus
+        this.probe = probeInfo
+        this.fairPlayActive = fairPlay
         this.telemetry = snapshot
         this.gameLabel = activeGame
 
@@ -201,54 +221,129 @@ class CommandDockView(
 
     private fun buildFrameGenTab() {
         val ctx = context
-        bodyContainer.addView(rowHeader(ctx, "FRAME GENERATION", engine.multiplierDisplay))
+        // Capture & Clean Screenshot bar (v1.0.0)
+        val captureRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 36)).apply {
+                bottomMargin = OverlayUiKit.dp(ctx, 10)
+            }
+        }
+        val recText = if (recorderStatus.isRecording) {
+            val mins = recorderStatus.elapsedSec / 60
+            val secs = recorderStatus.elapsedSec % 60
+            String.format("\u25A0 STOP %02d:%02d", mins, secs)
+        } else {
+            "\u25CF REC H.265"
+        }
+        val recBtn = TextView(ctx).apply {
+            text = recText
+            textSize = 11f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(if (recorderStatus.isRecording) Color.parseColor("#0A0A0C") else Color.parseColor("#F5F5F7"))
+            background = OverlayUiKit.roundedRect(
+                fill = if (recorderStatus.isRecording) Color.parseColor("#F5F5F7") else Color.argb(45, 255, 255, 255),
+                radiusDp = 12f,
+                strokeColor = Color.argb(55, 255, 255, 255),
+                ctx = ctx
+            )
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                marginEnd = OverlayUiKit.dp(ctx, 6)
+            }
+            setOnClickListener { onToggleRecord() }
+        }
+        val shotBtn = TextView(ctx).apply {
+            text = "CLEAN SHOT"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F5F5F7"))
+            background = OverlayUiKit.roundedRect(
+                fill = Color.argb(32, 255, 255, 255),
+                radiusDp = 12f,
+                strokeColor = Color.argb(45, 255, 255, 255),
+                ctx = ctx
+            )
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            setOnClickListener { onCleanScreenshot() }
+        }
+        captureRow.addView(recBtn)
+        captureRow.addView(shotBtn)
+        bodyContainer.addView(captureRow)
+
+        val capSuffix = when {
+            probe.isFrameGenBlocked -> "BLOCKED"
+            probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY -> "${engine.multiplierDisplay} (2\u00D7 CAP)"
+            else -> engine.multiplierDisplay
+        }
+        bodyContainer.addView(rowHeader(ctx, "FRAME GENERATION", capSuffix))
 
         val pillRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 38)).apply {
-                topMargin = OverlayUiKit.dp(ctx, 8)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 36)).apply {
+                topMargin = OverlayUiKit.dp(ctx, 6)
             }
         }
         MultiplierMode.entries.forEach { mode ->
-            val selected = engine.multiplierMode == mode
+            val cappedBlocked = probe.isFrameGenBlocked && mode != MultiplierMode.OFF
+            val lowEndBlocked = (probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY) && mode == MultiplierMode.X3
+            val locked = cappedBlocked || lowEndBlocked
+            val selected = engine.multiplierMode == mode && !locked
             val btn = TextView(ctx).apply {
-                text = mode.label
-                textSize = 11.5f
+                text = if (locked) "${mode.label} \uD83D\uDD12" else mode.label
+                textSize = 11f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                setTextColor(if (selected) Color.parseColor("#0A0A0C") else Color.parseColor("#9DA1AA"))
+                setTextColor(
+                    when {
+                        selected -> Color.parseColor("#0A0A0C")
+                        locked -> Color.parseColor("#545862")
+                        else -> Color.parseColor("#9DA1AA")
+                    }
+                )
                 background = if (selected) {
-                    OverlayUiKit.roundedRect(Color.parseColor("#F5F5F7"), 19f, ctx = ctx)
+                    OverlayUiKit.roundedRect(Color.parseColor("#F5F5F7"), 18f, ctx = ctx)
                 } else null
                 layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
                 setOnClickListener {
-                    onUpdateEngine(engine.copy(multiplierMode = mode))
+                    if (locked) {
+                        val reason = probe.frameGenBlockedReason.ifBlank { "Sealed 2\u00D7 cap on this GPU tier" }
+                        Toast.makeText(ctx, reason, Toast.LENGTH_SHORT).show()
+                    } else {
+                        onUpdateEngine(engine.copy(multiplierMode = mode))
+                    }
                 }
             }
             pillRow.addView(btn)
         }
         bodyContainer.addView(pillRow)
 
-        val tip = TextView(ctx).apply {
-            text = "${engine.multiplierDisplay} adds heat & battery draw · use a phone cooler"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#8E929B"))
-            setPadding(0, OverlayUiKit.dp(ctx, 8), 0, OverlayUiKit.dp(ctx, 10))
+        val lowLatencyRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = OverlayUiKit.dp(ctx, 8)
+                bottomMargin = OverlayUiKit.dp(ctx, 6)
+            }
         }
-        bodyContainer.addView(tip)
+        lowLatencyRow.addView(OverlayUiKit.sectionHeader(ctx, "COMPETITIVE LOW LATENCY"))
+        lowLatencyRow.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        lowLatencyRow.addView(OverlayUiKit.createMonoToggle(ctx, engine.lowLatencyEnabled) { checked ->
+            onUpdateEngine(engine.copy(lowLatencyEnabled = checked))
+        })
+        bodyContainer.addView(lowLatencyRow)
 
         bodyContainer.addView(rowHeader(ctx, "FLOW SCALE", engine.flowScale.label))
-        val rows = FlowScaleOption.entries.chunked(4)
-        rows.forEach { chunk ->
+        FlowScaleOption.entries.chunked(4).forEach { chunk ->
             val r = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 34))
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 30))
             }
             chunk.forEach { opt ->
                 val active = engine.flowScale == opt
                 val cell = TextView(ctx).apply {
                     text = opt.label
-                    textSize = 11f
+                    textSize = 10.5f
                     gravity = Gravity.CENTER
                     typeface = Typeface.create(Typeface.SANS_SERIF, if (active) Typeface.BOLD else Typeface.NORMAL)
                     setTextColor(if (active) Color.parseColor("#F5F5F7") else Color.parseColor("#8A8E97"))
@@ -265,11 +360,51 @@ class CommandDockView(
             bodyContainer.addView(r)
         }
 
+        bodyContainer.addView(rowHeader(ctx, "VISUAL FILTER", if (fairPlayActive) "${engine.visualFilter.displayName} (FP)" else engine.visualFilter.displayName).apply {
+            setPadding(0, OverlayUiKit.dp(ctx, 8), 0, OverlayUiKit.dp(ctx, 4))
+        })
+        VisualFilter.entries.chunked(4).forEach { chunk ->
+            val r = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 30))
+            }
+            chunk.forEach { vf ->
+                val lockedByFairPlay = fairPlayActive && vf.isTactical
+                val active = engine.visualFilter == vf && !lockedByFairPlay
+                val cell = TextView(ctx).apply {
+                    text = if (lockedByFairPlay) "${vf.shortLabel} \uD83D\uDD12" else vf.shortLabel
+                    textSize = 9.5f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.create(Typeface.SANS_SERIF, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(
+                        when {
+                            active -> Color.parseColor("#F5F5F7")
+                            lockedByFairPlay -> Color.parseColor("#545862")
+                            else -> Color.parseColor("#8A8E97")
+                        }
+                    )
+                    background = if (active) {
+                        OverlayUiKit.roundedRect(Color.argb(30, 255, 255, 255), 8f, ctx = ctx)
+                    } else null
+                    layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+                    setOnClickListener {
+                        if (lockedByFairPlay) {
+                            Toast.makeText(ctx, "Locked by Fair-Play Pure Display Mode", Toast.LENGTH_SHORT).show()
+                        } else {
+                            onUpdateEngine(engine.copy(visualFilter = vf))
+                        }
+                    }
+                }
+                r.addView(cell)
+            }
+            bodyContainer.addView(r)
+        }
+
         bodyContainer.addView(sliderRow(ctx, "SHARPNESS", "${engine.sharpnessPct}%", engine.sharpnessPct, 100) { v ->
             onUpdateEngine(engine.copy(sharpnessPct = v))
         })
         bodyContainer.addView(sliderRow(ctx, "HDR VIBRANCE", "${engine.hdrVibrancePct}%", engine.hdrVibrancePct, 100) { v ->
-            onUpdateEngine(engine.copy(hdrVibrancePct = v))
+            onUpdateEngine(engine.copy(hdrVibranceEnabled = v > 0, hdrVibrancePct = v))
         })
     }
 
@@ -307,13 +442,14 @@ class CommandDockView(
             Triple("GPU", metrics.showGpu) { metrics.copy(showGpu = it) },
             Triple("TEMP", metrics.showTemp) { metrics.copy(showTemp = it) },
             Triple("POWER", metrics.showPower) { metrics.copy(showPower = it) },
-            Triple("GRAPH", metrics.showGraph) { metrics.copy(showGraph = it) }
+            Triple("GRAPH", metrics.showGraph) { metrics.copy(showGraph = it) },
+            Triple("PING", metrics.showPing) { metrics.copy(showPing = it) }
         )
 
         toggles.chunked(3).forEach { rowItems ->
             val r = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 36)).apply {
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, OverlayUiKit.dp(ctx, 34)).apply {
                     topMargin = OverlayUiKit.dp(ctx, 4)
                 }
             }
@@ -394,9 +530,14 @@ class CommandDockView(
             setOnClickListener { onBoostNow() }
         }
         ramCard.addView(boostBtn)
+        val freedLabel = if (booster.lastBoostFreedMb >= 1024) {
+            String.format("+%.2f GB RAM", booster.lastBoostFreedMb / 1024f)
+        } else {
+            "+${booster.lastBoostFreedMb} MB RAM"
+        }
         ramCard.addView(TextView(ctx).apply {
             text = if (booster.lastBoostStoppedApps > 0) {
-                "Last: stopped ${booster.lastBoostStoppedApps} apps \u00B7 +${booster.lastBoostFreedMb} MB RAM"
+                "Last: stopped ${booster.lastBoostStoppedApps} apps \u00B7 $freedLabel"
             } else {
                 "Stops selected background apps & trims cache"
             }
@@ -409,6 +550,29 @@ class CommandDockView(
 
     private fun buildAimTab() {
         val ctx = context
+        if (fairPlayActive) {
+            val lockedCard = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = OverlayUiKit.roundedRect(Color.argb(140, 28, 30, 36), 16f, ctx = ctx)
+                val p = OverlayUiKit.dp(ctx, 14)
+                setPadding(p, p, p, p)
+            }
+            lockedCard.addView(TextView(ctx).apply {
+                text = "LOCKED BY FAIR-PLAY MODE"
+                textSize = 12f
+                setTextColor(Color.parseColor("#F5F5F7"))
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            })
+            lockedCard.addView(TextView(ctx).apply {
+                text = "Tactical Crosshair is locked off in Pure Display / Auto Fair-Play competitive mode."
+                textSize = 11f
+                setTextColor(Color.parseColor("#9DA1AA"))
+                setPadding(0, OverlayUiKit.dp(ctx, 6), 0, 0)
+            })
+            bodyContainer.addView(lockedCard)
+            return
+        }
+
         val topRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -598,9 +762,9 @@ class CommandDockView(
             smallMuted.textAlign = Paint.Align.LEFT
 
             val rightX = 58f * d
-            canvas.drawText("${eng.multiplierDisplay} GEN", rightX, 13f * d, titleText)
+            val lowLatTag = if (eng.lowLatencyEnabled) " \u00B7 LL" else ""
+            canvas.drawText("${eng.multiplierDisplay} GEN$lowLatTag", rightX, 13f * d, titleText)
 
-            // Live frame-time spectrum bars
             val bars = snap.frameTimesMs.takeLast(18)
             val startX = rightX
             val baseLineY = 34f * d

@@ -1,31 +1,31 @@
 name: Bug Report
-description: Report a crash, glitch, or incorrect behavior in LightGen.
+description: Report a crash, glitch, or unexpected behavior in LightGen.
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing LightGen. Please fill out every field so the issue can be reproduced quickly.
+        Thanks for using LightGen (`moon-light-code/LightGen`). Please fill out every field so the issue can be reproduced cleanly.
   - type: input
     id: phone
     attributes:
       label: Phone Model
-      placeholder: e.g. POCO F5
+      placeholder: e.g. Samsung Galaxy A56 / POCO F5 / OnePlus 15
     validations:
       required: true
   - type: input
     id: soc
     attributes:
       label: SoC / Processor
-      placeholder: e.g. Snapdragon 7+ Gen 2 (Adreno 725)
+      placeholder: e.g. Exynos 1580 (Xclipse 540) / Snapdragon 7+ Gen 2
     validations:
       required: true
   - type: input
     id: android
     attributes:
       label: Android Version & ROM
-      placeholder: e.g. Android 15
+      placeholder: e.g. Android 15 / One UI
     validations:
       required: true
   - type: input
@@ -43,7 +43,7 @@ body:
         - 3x
         - 2x
         - Custom
-        - OFF (visual only)
+        - OFF (visual filters / recorder only)
         - Not in-game (app UI issue)
     validations:
       required: true

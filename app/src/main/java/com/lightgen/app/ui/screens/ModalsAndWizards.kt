@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -41,8 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lightgen.app.BuildConfig
 import com.lightgen.app.data.CompatibilityVerdict
+import com.lightgen.app.data.EngineSettings
 import com.lightgen.app.data.PermissionSummary
 import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.SafetySettings
+import com.lightgen.app.data.SelfTestReport
 import com.lightgen.app.shell.ShizukuBridge
 import com.lightgen.app.shell.WirelessAdbPairingHelper
 import com.lightgen.app.ui.components.PearlButton
@@ -68,22 +74,23 @@ fun CompatibilityDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 VerdictRow(
                     title = "Guaranteed \u00B7 Verified Working",
-                    desc = "Adreno 7xx/8xx, Dimensity 8000/9000, Exynos Xclipse, and Economy mid-range Vulkan 1.1+ GPUs.",
+                    desc = "Adreno 7xx/8xx, Dimensity 8000/9000, Exynos Xclipse (incl. Galaxy A56 / Xclipse 540), and Economy mid-range Vulkan 1.1+ GPUs.",
                     active = probe.verdict == CompatibilityVerdict.GUARANTEED
                 )
                 VerdictRow(
-                    title = "May Not Work \u00B7 Beta",
-                    desc = "Emerging or variable graphics drivers. Start at 2\u00D7 with AUTO or 20%-35% Flow Scale.",
+                    title = "Driver Check",
+                    desc = "Variable driver path; starts safely capped at 2\u00D7 with AUTO or 20%-35% Flow Scale.",
                     active = probe.verdict == CompatibilityVerdict.BETA
                 )
                 VerdictRow(
-                    title = "Lightweight Mode \u00B7 Perf Only",
-                    desc = "Unlocks Deep Booster, Sharpness, HDR Vibrance, Refresh Lock, Metrics HUD, Crosshair & Vault.",
+                    title = "Not Working \u00B7 Unsupported",
+                    desc = "32-bit-only, PowerVR, software Vulkan, or < Vulkan 1.1. Frame Gen strictly blocked; unlocks Booster, Filters, HUD, Crosshair & Vault.",
                     active = probe.verdict == CompatibilityVerdict.LIGHTWEIGHT
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+                val capLine = if (probe.isLowEndCapped2x) "Sealed Cap: 2\u00D7 Max\n" else ""
                 Text(
-                    text = "GPU: ${probe.gpuRenderer} (${probe.vulkanLabel})\nAuto Flow Cap: ${probe.recommendedAutoFlowCap}%\n${probe.notes}",
+                    text = "GPU: ${probe.gpuRenderer} (${probe.vulkanLabel})\n${capLine}Auto Flow Cap: ${probe.recommendedAutoFlowCap}%\n${probe.notes}",
                     color = LightGenColors.MutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -117,10 +124,10 @@ private fun VerdictRow(title: String, desc: String, active: Boolean) {
 @Composable
 fun FieldGuideDialog(onDismiss: () -> Unit) {
     val scenes = listOf(
-        "1. Zero-Root Engine" to "LightGen runs as an external Liquid Glass overlay powered by a native GLES/Vulkan pipeline. On Android 11+, activate via built-in Wireless Debugging or Shizuku. On Android 10, use Shizuku or a 1-line PC USB ADB command. No root and no game-file patches.",
-        "2. Synthesis & Flow Scale" to "Choose 2\u00D7, 3\u00D7, or Custom (1.0\u00D7-3.0\u00D7) multipliers. Keep Flow Scale on AUTO so LightGen balances clarity with thermals, or pick 20%-35% Economy Mode for mid-range devices.",
-        "3. In-Game Command Dock" to "Arm the engine to show the movable Edge Beacon. Tap it mid-match to open the Floating Command Dock with LG-FG, Metrics, Boost, and Tactical Crosshair tabs. LightGen pauses automatically on Home, Recents, or Notification Shade.",
-        "4. Cooler & Overlay Tips" to "Turn OFF built-in phone overlays (Game Turbo, Game Booster, Games Toolkit, Ultra Game Mode, Game Genie, XArena) before playing so they do not conflict with frame pacing. Use a phone cooler during extended 2\u00D7/3\u00D7 sessions."
+        "1. Zero-Root Engine" to "LightGen runs as an external Liquid Glass overlay powered by a native Vulkan/GLES3 pipeline. Activate via Wireless Debugging, Shizuku, PC ADB (Android 10), or Direct Root — zero root required and zero game-file patches.",
+        "2. Synthesis, Filters & Recorder" to "Choose 2\u00D7, 3\u00D7, or Custom (1.0\u00D7-3.0\u00D7) multipliers with Competitive Low Latency, 7 live Vulkan Visual Filters, and the Ultra-Light H.265 Screen Recorder + 1-tap Clean Screenshot.",
+        "3. In-Game Command Dock" to "Arm the engine to show the Edge Beacon. Tap it mid-match to open LG-FG, Metrics (including PING), Boost, and Crosshair tabs, or toggle H.265 recording and Clean Screenshot.",
+        "4. Cooler, Overlays & Fair-Play" to "Turn OFF built-in OEM overlays (Game Turbo, Game Booster, Games Toolkit, XArena) before playing. Use a phone cooler for extended sessions and enable Fair-Play Mode in Settings for competitive titles."
     )
     var index by remember { mutableIntStateOf(0) }
 
@@ -160,6 +167,160 @@ fun FieldGuideDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) {
                 Text("Done", color = LightGenColors.PearlWhite)
             }
+        }
+    )
+}
+
+@Composable
+fun AntiCheatAuditDialog(
+    safety: SafetySettings,
+    engine: EngineSettings,
+    onEnableFairPlay: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LightGenColors.ObsidianSurface,
+        title = {
+            Column {
+                SectionEyebrow("TRANSPARENT ENVIRONMENT AUDIT")
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Account & Anti-Cheat Safety", color = LightGenColors.PearlWhite, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AuditLine("Game File / Memory Patches", "None — strict external overlay only", true)
+                AuditLine("Fair-Play Pure Display", if (safety.fairPlayPureMode) "Active (strict tournament profile)" else "Off (elevated assist overlays allowed)", safety.fairPlayPureMode)
+                AuditLine("Auto Fair-Play Detection", if (safety.autoFairPlayCompetitive) "Enabled for competitive titles" else "Manual control", safety.autoFairPlayCompetitive)
+                AuditLine("Tactical Filters (${engine.visualFilter.shortLabel})", if (engine.visualFilter.isTactical) "Tactical shader active" else "Clean", !engine.visualFilter.isTactical)
+            }
+        },
+        confirmButton = {
+            if (!safety.fairPlayPureMode) {
+                TextButton(onClick = {
+                    onEnableFairPlay()
+                    onDismiss()
+                }) {
+                    Text("Enable Fair-Play", color = LightGenColors.PearlWhite, fontWeight = FontWeight.Bold)
+                }
+            }
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = LightGenColors.MutedText)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AuditLine(label: String, status: String, safe: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0C0D10))
+            .border(1.dp, Color(0xFF22242C), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (safe) LightGenColors.PearlWhite else Color(0xFF7D818B))
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(label, color = LightGenColors.PearlWhite, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(status, color = LightGenColors.MutedText, fontSize = 11.5.sp)
+        }
+    }
+}
+
+@Composable
+fun LiveSelfTestDialog(
+    report: SelfTestReport,
+    onRerun: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LightGenColors.ObsidianSurface,
+        title = {
+            Column {
+                SectionEyebrow("LIVE DIAGNOSTICS")
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Self-Test: ${report.passedCount} / ${report.totalCount} Passed",
+                    color = LightGenColors.PearlWhite,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                report.items.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0C0D10))
+                            .border(1.dp, Color(0xFF22242C), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (item.passed) "PASS" else "WARN",
+                            color = if (item.passed) LightGenColors.SkyIce else Color(0xFF9CA3AF),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(item.name, color = LightGenColors.PearlWhite, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(item.detail, color = LightGenColors.MutedText, fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onRerun) {
+                Text("Re-run", color = LightGenColors.PearlWhite, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = LightGenColors.MutedText)
+            }
+        }
+    )
+}
+
+@Composable
+fun WhatsNewDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LightGenColors.ObsidianSurface,
+        title = {
+            Column {
+                SectionEyebrow("OFFICIAL GLOBAL RELEASE")
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("What's New in LightGen v${BuildConfig.VERSION_NAME}", color = LightGenColors.PearlWhite, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("\u2022 Official v1.0.0 release polish: graduated Obsidian & Pearl Liquid Glass interface + synced Boot Splash.", color = LightGenColors.MutedText, fontSize = 12.5.sp, lineHeight = 17.sp)
+                Text("\u2022 7 live Vulkan Visual Filters: Night, Edge, OLED, Anime, Cyber, Thermal, and Warm.", color = LightGenColors.MutedText, fontSize = 12.5.sp, lineHeight = 17.sp)
+                Text("\u2022 Ultra-Light H.265 Screen Recorder + 1-tap Clean Screenshot with Clean Gameplay toggle.", color = LightGenColors.MutedText, fontSize = 12.5.sp, lineHeight = 17.sp)
+                Text("\u2022 Fair-Play Pure Display Mode, Auto Fair-Play, Anti-Cheat Audit & Live Self-Test.", color = LightGenColors.MutedText, fontSize = 12.5.sp, lineHeight = 17.sp)
+                Text("\u2022 Samsung Galaxy A56 (Exynos 1580 / Xclipse 540) tuning, sealed 2\u00D7 low-end cap & PING metric.", color = LightGenColors.MutedText, fontSize = 12.5.sp, lineHeight = 17.sp)
+            }
+        },
+        confirmButton = {
+            PearlButton(text = "Continue", onClick = onDismiss)
         }
     )
 }

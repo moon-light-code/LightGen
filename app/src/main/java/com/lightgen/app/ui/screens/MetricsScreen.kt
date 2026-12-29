@@ -101,7 +101,8 @@ fun MetricsScreen(
             Triple("GPU", settings.showGpu) { settings.copy(showGpu = it) },
             Triple("TEMP", settings.showTemp) { settings.copy(showTemp = it) },
             Triple("POWER", settings.showPower) { settings.copy(showPower = it) },
-            Triple("GRAPH", settings.showGraph) { settings.copy(showGraph = it) }
+            Triple("GRAPH", settings.showGraph) { settings.copy(showGraph = it) },
+            Triple("PING", settings.showPing) { settings.copy(showPing = it) }
         )
 
         toggles.chunked(3).forEach { rowItems ->
@@ -111,37 +112,43 @@ fun MetricsScreen(
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                rowItems.forEach { (label, active, updater) ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onUpdateSettings(updater(!active)) }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                for (colIdx in 0 until 3) {
+                    val item = rowItems.getOrNull(colIdx)
+                    if (item == null) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    } else {
+                        val (label, active, updater) = item
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onUpdateSettings(updater(!active)) }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) LightGenColors.PearlWhite else Color(0xFF434750))
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    color = if (active) LightGenColors.PearlWhite else Color(0xFF5D616B),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) LightGenColors.PearlWhite else Color(0xFF434750))
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = label,
-                                color = if (active) LightGenColors.PearlWhite else Color(0xFF5D616B),
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                    .width(if (active) 24.dp else 0.dp)
+                                    .height(2.dp)
+                                    .background(LightGenColors.PearlWhite)
                             )
                         }
-                        Spacer(modifier = Modifier.height(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(if (active) 24.dp else 0.dp)
-                                .height(2.dp)
-                                .background(LightGenColors.PearlWhite)
-                        )
                     }
                 }
             }

@@ -5,11 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.display.DisplayManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.view.Display
 import com.lightgen.app.data.TelemetrySnapshot
 import com.lightgen.app.shell.ShizukuBridge
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlin.math.roundToInt
 
 class TelemetryCollector(private val context: Context) {
@@ -18,6 +22,10 @@ class TelemetryCollector(private val context: Context) {
     private var prevCpuIdle = 0L
     private val frameTimeBuffer = ArrayDeque<Float>(24)
     private val fpsHistory = ArrayDeque<Int>(30)
+    @Volatile
+    private var lastPingMs = 0
+    @Volatile
+    private var lastPingSampledMs = 0L
 
     fun supportedRefreshRatesHz(): List<Int> {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return listOf(60)
@@ -35,7 +43,8 @@ class TelemetryCollector(private val context: Context) {
     fun collectSnapshot(
         multiplier: Float = 1.0f,
         engineArmed: Boolean = false,
-        activeAppLabel: String = ""
+        activeAppLabel: String = "",
+        measurePing: Boolean = false
     ): TelemetrySnapshot {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
@@ -55,6 +64,7 @@ class TelemetryCollector(private val context: Context) {
         val gpuPct = readGpuPercent()
         val (tempC, powerW) = readThermalAndPower()
         val refreshHz = currentRefreshRateHz()
+        val pingMs = if (measurePing) samplePingIfStale() else lastPingMs
 
         val nativeFps = NativeEngineBridge.getOutputFps()
         val nativeLow = NativeEngineBridge.getOnePercentLow()
@@ -95,13 +105,39 @@ class TelemetryCollector(private val context: Context) {
             activeBgApps = bgCount,
             tempC = tempC,
             powerW = powerW,
+            pingMs = pingMs,
             refreshHz = refreshHz,
             activeForegroundApp = activeAppLabel
         )
     }
 
+    private fun samplePingIfStale(): Int {
+        val now = System.currentTimeMillis()
+        if (now - lastPingSampledMs < 4000L) return lastPingMs
+        lastPingSampledMs = now
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val net = cm?.activeNetwork
+        val caps = cm?.getNetworkCapabilities(net)
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            lastPingMs = 0
+            return 0
+        }
+
+        Thread {
+            val measured = runCatching {
+                val t0 = System.nanoTime()
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress("1.1.1.1", 53), 800)
+                }
+                ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceIn(1, 999)
+            }.getOrDefault(0)
+            lastPingMs = measured
+        }.start()
+        return lastPingMs
+    }
+
     private fun readCpuPercent(): Int {
-        // Primary: privileged shell snapshot if Shizuku is connected
         val shellSnap = ShizukuBridge.readTelemetrySnapshot()
         if (shellSnap.contains("cpu=")) {
             val parsed = shellSnap.substringAfter("cpu=").substringBefore(";").toIntOrNull()

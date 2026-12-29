@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -88,22 +89,6 @@ fun LightGenTopBar(
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold
         )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1A1B20))
-                .border(1.dp, Color(0xFF2B2D35), RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp)
-        ) {
-            Text(
-                text = "BETA",
-                color = LightGenColors.MutedText,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp
-            )
-        }
         Spacer(modifier = Modifier.weight(1f))
         IconButton(onClick = onOpenGuide, modifier = Modifier.size(34.dp)) {
             Icon(
@@ -321,7 +306,6 @@ fun ApertureHeroDisc(
         val rx = 82.dp.toPx()
         val ry = 28.dp.toPx()
 
-        // Metallic outer cylinder rim
         drawOval(
             brush = Brush.verticalGradient(
                 colors = listOf(Color(0xFFD2D5DC), Color(0xFF474A54), Color(0xFF18191F))
@@ -329,7 +313,6 @@ fun ApertureHeroDisc(
             topLeft = Offset(cx - rx, cy - ry + 6.dp.toPx()),
             size = Size(rx * 2f, ry * 2f)
         )
-        // Top brushed glass disc surface
         drawOval(
             brush = Brush.linearGradient(
                 colors = listOf(Color(0xFF23252C), Color(0xFF0A0B0E), Color(0xFF1B1D23))
@@ -343,7 +326,6 @@ fun ApertureHeroDisc(
             size = Size(rx * 2f, ry * 2f),
             style = Stroke(width = 1.4.dp.toPx())
         )
-        // Concentric precision aperture rings
         listOf(0.76f, 0.52f, 0.28f).forEach { f ->
             drawOval(
                 color = Color(0x30FFFFFF),
@@ -352,7 +334,6 @@ fun ApertureHeroDisc(
                 style = Stroke(width = 0.9.dp.toPx())
             )
         }
-        // Orbital synthesis arcs & photon nodes
         val orbitRx = rx * 1.12f
         val orbitRy = ry * 1.38f
         drawOval(
@@ -405,7 +386,6 @@ fun BoosterReactorDial(
             val cy = size.height / 2f
             val outerR = size.minDimension / 2f - 6.dp.toPx()
 
-            // Outer tick marks
             val ticks = 60
             for (i in 0 until ticks) {
                 val angle = (i * 6f) * PI / 180.0
@@ -418,7 +398,6 @@ fun BoosterReactorDial(
                 )
             }
 
-            // Inner faint orbital track
             val trackR = outerR - 18.dp.toPx()
             drawCircle(
                 color = Color(0xFF1F2128),
@@ -427,7 +406,6 @@ fun BoosterReactorDial(
                 style = Stroke(width = 3.dp.toPx())
             )
 
-            // Active pearl progress arc
             val sweep = ((100 - usedPct).coerceIn(12, 95) / 100f) * 300f
             val startAngle = if (isBoosting) spin else 125f
             drawArc(
@@ -490,7 +468,6 @@ fun LiveMetricsPreviewBox(
             .border(1.dp, Color(0xFF1F2129), RoundedCornerShape(18.dp)),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle grid canvas background
         Canvas(modifier = Modifier.matchParentSize()) {
             val step = 24.dp.toPx()
             var x = step
@@ -514,6 +491,7 @@ fun LiveMetricsPreviewBox(
             if (settings.showGpu) add("GPU" to if (telemetry.gpuPct > 0) "${telemetry.gpuPct}%" else "--")
             if (settings.showTemp) add("TMP" to "${telemetry.tempC}\u00B0")
             if (settings.showPower) add("PWR" to String.format("%.1fW", telemetry.powerW))
+            if (settings.showPing) add("PNG" to if (telemetry.pingMs > 0) "${telemetry.pingMs}ms" else "--")
         }
 
         val hazeAlpha = (0.28f + settings.backdropHazePct / 160f).coerceIn(0.28f, 0.92f)
@@ -577,6 +555,84 @@ fun LiveMetricsPreviewBox(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun SeasonalSnowOverlay() {
+    val transition = rememberInfiniteTransition(label = "snow")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "snowDrift"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        // Subtle frost top rim
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0x16FFFFFF), Color.Transparent),
+                startY = 0f,
+                endY = 90.dp.toPx()
+            ),
+            size = Size(size.width, 90.dp.toPx())
+        )
+        // Subtle drifting snow dust particles
+        val count = 18
+        for (i in 0 until count) {
+            val seedX = ((i * 197 + 43) % 100) / 100f
+            val speedY = ((i % 4) + 1) * 0.25f + 0.5f
+            val yFrac = (phase * speedY + (i * 0.13f)) % 1f
+            val x = seedX * size.width + (sin(yFrac * PI * 4.0 + i).toFloat() * 14.dp.toPx())
+            val y = yFrac * size.height
+            val radius = (1.2f + (i % 3) * 0.65f).dp.toPx()
+            drawCircle(
+                color = Color(0x38F5F5F7),
+                radius = radius,
+                center = Offset(x.coerceIn(0f, size.width), y)
+            )
+        }
+    }
+}
+
+@Composable
+fun BootSplashOverlay(onSkip: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LightGenColors.ObsidianBg)
+            .clickable(onClick = onSkip),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                painter = painterResource(id = R.drawable.lightgen_mark),
+                contentDescription = "LightGen",
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            ApertureHeroDisc(armed = true, multiplierFactor = 2.5f)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "LightGen",
+                color = LightGenColors.PearlWhite,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "v1.0.0 \u00B7 OPTICAL SYNTHESIS",
+                color = LightGenColors.MutedText,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp
+            )
         }
     }
 }

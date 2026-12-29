@@ -35,6 +35,8 @@ Java_com_lightgen_app_engine_NativeEngineBridge_nativeUpdateConfig(
     jint effectiveFlowCap,
     jint sharpnessPct,
     jint hdrVibrancePct,
+    jint visualFilterMode,
+    jboolean lowLatencyMode,
     jboolean paused) {
     lightgen::FrameEngineConfig cfg;
     cfg.multiplier = multiplier;
@@ -42,6 +44,8 @@ Java_com_lightgen_app_engine_NativeEngineBridge_nativeUpdateConfig(
     cfg.effectiveFlowCap = effectiveFlowCap;
     cfg.sharpnessPct = sharpnessPct;
     cfg.hdrVibrancePct = hdrVibrancePct;
+    cfg.visualFilterMode = visualFilterMode;
+    cfg.lowLatencyMode = (lowLatencyMode == JNI_TRUE);
     cfg.paused = (paused == JNI_TRUE);
     gEngine.updateConfig(cfg);
 }
@@ -65,7 +69,7 @@ JNIEXPORT jfloat JNICALL
 Java_com_lightgen_app_engine_NativeEngineBridge_nativeGetOnePercentLow(
     JNIEnv* /* env */,
     jobject /* thiz */) {
-        return gEngine.getOnePercentLowFps();
+    return gEngine.getOnePercentLowFps();
 }
 
 JNIEXPORT void JNICALL
