@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,11 +18,16 @@ import com.lightgen.app.data.CrosshairSettings
 import com.lightgen.app.data.EngineSettings
 import com.lightgen.app.data.GameProfile
 import com.lightgen.app.data.InstalledAppInfo
+import com.lightgen.app.data.LightGenConstants
 import com.lightgen.app.data.LightGenStore
 import com.lightgen.app.data.MainTab
 import com.lightgen.app.data.MetricsSettings
 import com.lightgen.app.data.PermissionSummary
 import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.RecorderSettings
+import com.lightgen.app.data.SafetySettings
+import com.lightgen.app.data.SelfTestItem
+import com.lightgen.app.data.SelfTestReport
 import com.lightgen.app.data.SessionReport
 import com.lightgen.app.data.TelemetrySnapshot
 import com.lightgen.app.data.UpdateCheckResult
@@ -52,8 +58,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showSettings = MutableStateFlow(false)
     val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
 
+    private val _showSplash = MutableStateFlow(true)
+    val showSplash: StateFlow<Boolean> = _showSplash.asStateFlow()
+
     private val _engineSettings = MutableStateFlow(store.loadEngineSettings())
     val engineSettings: StateFlow<EngineSettings> = _engineSettings.asStateFlow()
+
+    private val _recorderSettings = MutableStateFlow(store.loadRecorderSettings())
+    val recorderSettings: StateFlow<RecorderSettings> = _recorderSettings.asStateFlow()
+
+    private val _safetySettings = MutableStateFlow(store.loadSafetySettings())
+    val safetySettings: StateFlow<SafetySettings> = _safetySettings.asStateFlow()
 
     private val _boosterSettings = MutableStateFlow(store.loadBoosterSettings())
     val boosterSettings: StateFlow<BoosterSettings> = _boosterSettings.asStateFlow()
@@ -97,22 +112,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showFieldGuideModal = MutableStateFlow(false)
     val showFieldGuideModal: StateFlow<Boolean> = _showFieldGuideModal.asStateFlow()
 
+    private val _showAntiCheatAudit = MutableStateFlow(false)
+    val showAntiCheatAudit: StateFlow<Boolean> = _showAntiCheatAudit.asStateFlow()
+
+    private val _selfTestReport = MutableStateFlow<SelfTestReport?>(null)
+    val selfTestReport: StateFlow<SelfTestReport?> = _selfTestReport.asStateFlow()
+
+    private val _showWhatsNew = MutableStateFlow(store.getLastSeenVersionCode() in 1 until BuildConfig.VERSION_CODE)
+    val showWhatsNew: StateFlow<Boolean> = _showWhatsNew.asStateFlow()
+
     private val _showPermissionsWizard = MutableStateFlow(!store.isFirstLaunchWizardDone())
     val showPermissionsWizard: StateFlow<Boolean> = _showPermissionsWizard.asStateFlow()
 
     init {
         OverlayStateBus.publishEngine(_engineSettings.value)
+        OverlayStateBus.publishRecorderSettings(_recorderSettings.value)
+        OverlayStateBus.publishSafetySettings(_safetySettings.value)
         OverlayStateBus.publishMetrics(_metricsSettings.value)
         OverlayStateBus.publishCrosshair(_crosshairSettings.value)
         OverlayStateBus.publishBooster(_boosterSettings.value)
+        OverlayStateBus.publishFairPlayActive(_safetySettings.value.fairPlayPureMode)
 
         viewModelScope.launch {
-            _probeInfo.value = NativeEngineBridge.runHardwareProbe()
+            delay(1150L)
+            _showSplash.value = false
+        }
+        viewModelScope.launch {
+            val probe = NativeEngineBridge.runHardwareProbe()
+            _probeInfo.value = probe
+            OverlayStateBus.publishProbeInfo(probe)
+            val policied = _engineSettings.value.effectivePolicyApplied(probe, _safetySettings.value.fairPlayPureMode)
+            if (policied != _engineSettings.value) {
+                updateEngineSettings(policied)
+            }
             loadInstalledApps()
         }
         refreshPermissions()
         startUiTelemetryLoop()
         syncFromOverlayBus()
+    }
+
+    fun dismissSplash() {
+        _showSplash.value = false
     }
 
     fun selectTab(tab: MainTab) {
@@ -131,15 +172,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showFieldGuideModal.value = open
     }
 
+    fun setAntiCheatAudit(open: Boolean) {
+        _showAntiCheatAudit.value = open
+    }
+
+    fun setWhatsNewModal(open: Boolean) {
+        _showWhatsNew.value = open
+        if (!open) store.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+    }
+
     fun setPermissionsWizard(open: Boolean) {
         _showPermissionsWizard.value = open
-        if (!open) store.setFirstLaunchWizardDone(true)
+        if (!open) {
+            store.setFirstLaunchWizardDone(true)
+            store.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+        }
+    }
+
+    fun dismissSelfTest() {
+        _selfTestReport.value = null
+    }
+
+    fun runLiveSelfTest() {
+        refreshPermissions()
+        val p = _permissions.value
+        val pr = _probeInfo.value
+        val rates = _supportedRefreshRates.value
+        val items = listOf(
+            SelfTestItem(
+                name = "Native Vulkan / GLES Engine",
+                passed = NativeEngineBridge.isLibraryLoaded() && pr.hasVulkan,
+                detail = "${pr.gpuRenderer} \u00B7 ${pr.vulkanLabel} (${String.format("%.1f ms", pr.probeLatencyMs)})"
+            ),
+            SelfTestItem(
+                name = "Hardware Verification & Policy",
+                passed = !pr.isFrameGenBlocked,
+                detail = if (pr.isFrameGenBlocked) pr.frameGenBlockedReason else "${pr.verdict.title} (flow cap ${pr.recommendedAutoFlowCap}%)"
+            ),
+            SelfTestItem(
+                name = "Overlay & Display Permission",
+                passed = p.overlayGranted,
+                detail = if (p.overlayGranted) "SYSTEM_ALERT_WINDOW granted & Android 10-17 exclusion ready" else "Overlay permission needed in Setup"
+            ),
+            SelfTestItem(
+                name = "Privileged Engine Bridge",
+                passed = p.shizukuGranted || p.rootGranted,
+                detail = when {
+                    p.rootGranted -> "Direct Root active (UID 0)"
+                    p.shizukuGranted -> "Shizuku / Wireless Debugging bridge connected"
+                    else -> "Optional bridge offline \u00B7 overlay & booster still operational"
+                }
+            ),
+            SelfTestItem(
+                name = "Display Refresh & Recorder",
+                passed = rates.isNotEmpty(),
+                detail = "Detected Hz: ${rates.joinToString("/")} \u00B7 H.265 MediaProjection ready"
+            )
+        )
+        _selfTestReport.value = SelfTestReport(
+            passedCount = items.count { it.passed },
+            totalCount = items.size,
+            items = items
+        )
+    }
+
+    fun resetDisplayAndSystemOverrides() {
+        ShizukuBridge.setRefreshRateLock(0)
+        val resetEngine = _engineSettings.value.copy(
+            refreshRateLockHz = 0,
+            focusDnd = false,
+            focusBrightnessLock = false
+        )
+        updateEngineSettings(resetEngine)
+        applyFocusShieldIfEnabled(resetEngine, active = false)
+    }
+
+    fun tryDirectRoot(): Boolean {
+        val ok = ShizukuBridge.tryDirectRoot()
+        refreshPermissions()
+        return ok
     }
 
     fun bridgeStatus(): BridgeStatus {
         val p = _permissions.value
         return when {
-            p.shizukuGranted || (_engineSettings.value.engineArmed && p.overlayGranted) -> BridgeStatus.ACTIVE
+            p.shizukuGranted || p.rootGranted || (_engineSettings.value.engineArmed && p.overlayGranted) -> BridgeStatus.ACTIVE
             p.overlayGranted -> BridgeStatus.STANDBY
             else -> BridgeStatus.SETUP_REQUIRED
         }
@@ -159,16 +276,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             batteryUnrestricted = batteryOk,
             overlayGranted = overlayOk,
             shizukuRunning = ShizukuBridge.isRunning.value,
-            shizukuGranted = ShizukuBridge.isGranted.value
+            shizukuGranted = ShizukuBridge.isGranted.value,
+            rootGranted = ShizukuBridge.rootGranted.value
         )
     }
 
     fun updateEngineSettings(next: EngineSettings) {
-        _engineSettings.value = next
-        store.saveEngineSettings(next)
-        OverlayStateBus.publishEngine(next)
-        if (next.engineArmed) {
-            ShizukuBridge.setRefreshRateLock(next.refreshRateLockHz)
+        val enforced = next.effectivePolicyApplied(_probeInfo.value, _safetySettings.value.fairPlayPureMode)
+        _engineSettings.value = enforced
+        store.saveEngineSettings(enforced)
+        OverlayStateBus.publishEngine(enforced)
+        if (enforced.engineArmed) {
+            ShizukuBridge.setRefreshRateLock(enforced.refreshRateLockHz)
+        }
+    }
+
+    fun updateRecorderSettings(next: RecorderSettings) {
+        _recorderSettings.value = next
+        store.saveRecorderSettings(next)
+        OverlayStateBus.publishRecorderSettings(next)
+    }
+
+    fun updateSafetySettings(next: SafetySettings) {
+        _safetySettings.value = next
+        store.saveSafetySettings(next)
+        OverlayStateBus.publishSafetySettings(next)
+        OverlayStateBus.publishFairPlayActive(next.fairPlayPureMode)
+        if (next.fairPlayPureMode) {
+            restoreAllVaultGames()
+            updateEngineSettings(_engineSettings.value)
+            val nextCrosshair = _crosshairSettings.value.copy(enabled = false)
+            _crosshairSettings.value = nextCrosshair
+            store.saveCrosshairSettings(nextCrosshair)
+            OverlayStateBus.publishCrosshair(nextCrosshair)
         }
     }
 
@@ -215,7 +355,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updateBoosterSettings(next)
             _telemetry.value = telemetryCollector.collectSnapshot(
                 multiplier = _engineSettings.value.effectiveMultiplier,
-                engineArmed = _engineSettings.value.engineArmed
+                engineArmed = _engineSettings.value.engineArmed,
+                measurePing = _metricsSettings.value.showPing
             )
             _isBoosting.value = false
         }
@@ -248,12 +389,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateGameProfile(updatedProfile: GameProfile) {
+        val cleanProfile = if (_safetySettings.value.fairPlayPureMode) {
+            updatedProfile.copy(hiddenInVault = false, crosshairEnabled = false)
+        } else updatedProfile
         val list = _gameProfiles.value.map {
-            if (it.packageName == updatedProfile.packageName) updatedProfile else it
+            if (it.packageName == cleanProfile.packageName) cleanProfile else it
         }
         _gameProfiles.value = list
         store.saveGameProfiles(list)
-        ShizukuBridge.setAppHiddenInVault(updatedProfile.packageName, updatedProfile.hiddenInVault)
+        ShizukuBridge.setAppHiddenInVault(cleanProfile.packageName, cleanProfile.hiddenInVault)
     }
 
     fun removeGameProfile(packageName: String) {
@@ -279,7 +423,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (profile.hiddenInVault) {
                 ShizukuBridge.setAppHiddenInVault(profile.packageName, false)
             }
-            if (profile.autoBoost && _boosterSettings.value.autoBoostOnLaunch) {
+            val competitiveGame = profile.packageName in LightGenConstants.COMPETITIVE_GAME_PACKAGES
+            val fairPlayNow = _safetySettings.value.fairPlayPureMode ||
+                (_safetySettings.value.autoFairPlayCompetitive && competitiveGame)
+            OverlayStateBus.publishFairPlayActive(fairPlayNow)
+
+            if (!fairPlayNow && profile.autoBoost && _boosterSettings.value.autoBoostOnLaunch) {
                 val outcome = BoosterManager.runDeepBoost(
                     ctx,
                     _boosterSettings.value.targetPackages,
@@ -302,10 +451,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hdrVibrancePct = profile.hdrVibrancePct,
                 refreshRateLockHz = profile.refreshRateLockHz,
                 engineArmed = true
-            )
+            ).effectivePolicyApplied(_probeInfo.value, fairPlayNow)
             updateEngineSettings(nextEngine)
 
-            val nextCrosshair = _crosshairSettings.value.copy(enabled = profile.crosshairEnabled)
+            val nextCrosshair = _crosshairSettings.value.copy(
+                enabled = !fairPlayNow && profile.crosshairEnabled
+            )
             _crosshairSettings.value = nextCrosshair
             store.saveCrosshairSettings(nextCrosshair)
             OverlayStateBus.publishCrosshair(nextCrosshair)
@@ -330,8 +481,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun downloadAndInstallUpdate() {
+        val current = _updateStatus.value
+        if (current.downloading || current.apkUrl.isBlank()) return
+        _updateStatus.value = current.copy(downloading = true, error = null)
+        viewModelScope.launch {
+            val res = UpdateChecker.downloadAndVerifyApk(ctx, current.apkUrl, current.apkSha256)
+            res.onSuccess { uri ->
+                _updateStatus.value = current.copy(downloading = false)
+                runCatching { UpdateChecker.launchApkInstaller(ctx, uri) }
+                    .onFailure { ex ->
+                        Toast.makeText(ctx, ex.localizedMessage ?: "Installer blocked", Toast.LENGTH_SHORT).show()
+                    }
+            }.onFailure { ex ->
+                _updateStatus.value = current.copy(
+                    downloading = false,
+                    error = ex.localizedMessage ?: "Download failed"
+                )
+            }
+        }
+    }
+
     fun buildDeviceReport(): String {
-        return DeviceReportBuilder.build(_probeInfo.value, _telemetry.value, _permissions.value)
+        return DeviceReportBuilder.build(_probeInfo.value, _telemetry.value, _permissions.value, _safetySettings.value)
     }
 
     private suspend fun loadInstalledApps() {
@@ -353,7 +525,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 _telemetry.value = telemetryCollector.collectSnapshot(
                     multiplier = _engineSettings.value.effectiveMultiplier,
-                    engineArmed = _engineSettings.value.engineArmed
+                    engineArmed = _engineSettings.value.engineArmed,
+                    measurePing = _metricsSettings.value.showPing
                 )
                 delay(1000L)
             }
