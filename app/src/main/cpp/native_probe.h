@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace lightgen {
@@ -19,7 +20,7 @@ enum class CompatibilityVerdict {
 
 struct ProbeResult {
     bool hasVulkan = false;
-    int vulkanMajor = 0;
+    int vulkanMajor = 1;
     int vulkanMinor = 0;
     int vulkanPatch = 0;
     uint32_t vendorId = 0;
@@ -31,6 +32,8 @@ struct ProbeResult {
     HardwareTier tier = HardwareTier::ECONOMY;
     CompatibilityVerdict verdict = CompatibilityVerdict::BETA;
     int recommendedAutoFlowCap = 35;
+    bool isLowEndCapped2x = false;
+    std::string frameGenBlockedReason;
     std::string notes;
 };
 
