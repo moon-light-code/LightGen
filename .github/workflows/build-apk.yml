@@ -43,13 +43,17 @@ jobs:
       - name: Build Debug & Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
 
-      - name: Stage Release APK & SHA256SUMS
+      - name: Verify APK Signature & Stage Artifacts
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/*.apk dist/LightGen-debug.apk
-          cp app/build/outputs/apk/release/*.apk dist/LightGen-v1.0.0-beta.apk
-          (cd dist && sha256sum LightGen-v1.0.0-beta.apk > SHA256SUMS.txt)
+          cp app/build/outputs/apk/release/*.apk dist/LightGen-v1.0.0.apk
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | head -n 1)"
+          echo "Verifying APK with: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs dist/LightGen-v1.0.0.apk
+          (cd dist && sha256sum LightGen-v1.0.0.apk > SHA256SUMS.txt)
           ls -la dist/
+          cat dist/SHA256SUMS.txt
 
       - name: Upload LightGen APKs
         uses: actions/upload-artifact@v4
@@ -65,13 +69,15 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [[ "$TAG" == "main" ]]; then
-            TAG="v1.0.0-beta"
+            TAG="v1.0.0"
           fi
+          SHA="$(awk '{print $1}' dist/SHA256SUMS.txt)"
+          NOTES="Official global release of **LightGen ${TAG}** — pure monochrome Obsidian Black & Pearl White Liquid Glass interface, 7 upgraded live visual filters, ultra-light H.265 screen recorder with 1-tap Clean Screenshot, smart background auto-updater with SHA-256 verification, Fair-Play Mode & Anti-Cheat audit, Samsung Galaxy A56 (Exynos 1580 / Xclipse 540) tuning, strict incompatible-chip enforcement, and sealed 2× low-end cap.\n\n**SHA-256:** \`${SHA}\`"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/LightGen-v1.0.0-beta.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/LightGen-v1.0.0.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist/LightGen-v1.0.0-beta.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/LightGen-v1.0.0.apk dist/LightGen-debug.apk dist/SHA256SUMS.txt \
               --target "${GITHUB_SHA}" \
               --title "LightGen $TAG" \
-              --notes "LightGen $TAG — Obsidian Black & White Liquid Glass Android frame synthesis & gaming performance suite. Download \`LightGen-v1.0.0-beta.apk\` below."
+              --notes "$(echo -e "$NOTES")"
           fi
