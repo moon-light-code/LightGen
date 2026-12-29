@@ -15,11 +15,14 @@ class LightGenStore(context: Context) {
         return runCatching {
             val j = JSONObject(raw)
             EngineSettings(
-                multiplierMode = enumOrDefault(j.optString("multiplierMode"), MultiplierMode.X3),
-                customMultiplier = j.optDouble("customMultiplier", 2.5).toFloat().coerceIn(1.0f, 3.0f),
+                multiplierMode = enumOrDefault(j.optString("multiplierMode"), MultiplierMode.X2),
+                customMultiplier = j.optDouble("customMultiplier", 2.0).toFloat().coerceIn(1.0f, 3.0f),
+                lowLatencyEnabled = j.optBoolean("lowLatencyEnabled", false),
                 flowScale = enumOrDefault(j.optString("flowScale"), FlowScaleOption.AUTO),
-                sharpnessPct = j.optInt("sharpnessPct", 0).coerceIn(0, 100),
-                hdrVibrancePct = j.optInt("hdrVibrancePct", 0).coerceIn(0, 100),
+                sharpnessPct = j.optInt("sharpnessPct", 50).coerceIn(0, 100),
+                hdrVibranceEnabled = j.optBoolean("hdrVibranceEnabled", false),
+                hdrVibrancePct = j.optInt("hdrVibrancePct", 50).coerceIn(0, 100),
+                visualFilter = enumOrDefault(j.optString("visualFilter"), VisualFilter.OFF),
                 refreshRateLockHz = j.optInt("refreshRateLockHz", 0),
                 focusDnd = j.optBoolean("focusDnd", false),
                 focusBrightnessLock = j.optBoolean("focusBrightnessLock", false),
@@ -34,9 +37,12 @@ class LightGenStore(context: Context) {
         val j = JSONObject().apply {
             put("multiplierMode", settings.multiplierMode.name)
             put("customMultiplier", settings.customMultiplier.toDouble())
+            put("lowLatencyEnabled", settings.lowLatencyEnabled)
             put("flowScale", settings.flowScale.name)
             put("sharpnessPct", settings.sharpnessPct)
+            put("hdrVibranceEnabled", settings.hdrVibranceEnabled)
             put("hdrVibrancePct", settings.hdrVibrancePct)
+            put("visualFilter", settings.visualFilter.name)
             put("refreshRateLockHz", settings.refreshRateLockHz)
             put("focusDnd", settings.focusDnd)
             put("focusBrightnessLock", settings.focusBrightnessLock)
@@ -45,6 +51,54 @@ class LightGenStore(context: Context) {
             put("thermalBannerDismissed", settings.thermalBannerDismissed)
         }
         prefs.edit().putString(KEY_ENGINE, j.toString()).apply()
+    }
+
+    fun loadRecorderSettings(): RecorderSettings {
+        val raw = prefs.getString(KEY_RECORDER, null) ?: return RecorderSettings()
+        return runCatching {
+            val j = JSONObject(raw)
+            RecorderSettings(
+                resolution = enumOrDefault(j.optString("resolution"), RecorderResolution.P1080),
+                fps = enumOrDefault(j.optString("fps"), RecorderFps.FPS60),
+                codec = enumOrDefault(j.optString("codec"), RecorderCodec.H265),
+                fpsSource = enumOrDefault(j.optString("fpsSource"), RecorderFpsSource.LGFG_FPS),
+                audioSource = enumOrDefault(j.optString("audioSource"), RecorderAudioSource.GAME),
+                cleanGameplayHideHud = j.optBoolean("cleanGameplayHideHud", false)
+            )
+        }.getOrDefault(RecorderSettings())
+    }
+
+    fun saveRecorderSettings(settings: RecorderSettings) {
+        val j = JSONObject().apply {
+            put("resolution", settings.resolution.name)
+            put("fps", settings.fps.name)
+            put("codec", settings.codec.name)
+            put("fpsSource", settings.fpsSource.name)
+            put("audioSource", settings.audioSource.name)
+            put("cleanGameplayHideHud", settings.cleanGameplayHideHud)
+        }
+        prefs.edit().putString(KEY_RECORDER, j.toString()).apply()
+    }
+
+    fun loadSafetySettings(): SafetySettings {
+        val raw = prefs.getString(KEY_SAFETY, null) ?: return SafetySettings()
+        return runCatching {
+            val j = JSONObject(raw)
+            SafetySettings(
+                fairPlayPureMode = j.optBoolean("fairPlayPureMode", false),
+                autoFairPlayCompetitive = j.optBoolean("autoFairPlayCompetitive", false),
+                seasonalSnow = j.optBoolean("seasonalSnow", false)
+            )
+        }.getOrDefault(SafetySettings())
+    }
+
+    fun saveSafetySettings(settings: SafetySettings) {
+        val j = JSONObject().apply {
+            put("fairPlayPureMode", settings.fairPlayPureMode)
+            put("autoFairPlayCompetitive", settings.autoFairPlayCompetitive)
+            put("seasonalSnow", settings.seasonalSnow)
+        }
+        prefs.edit().putString(KEY_SAFETY, j.toString()).apply()
     }
 
     fun loadBoosterSettings(): BoosterSettings {
@@ -98,6 +152,7 @@ class LightGenStore(context: Context) {
                 showTemp = j.optBoolean("showTemp", false),
                 showPower = j.optBoolean("showPower", false),
                 showGraph = j.optBoolean("showGraph", true),
+                showPing = j.optBoolean("showPing", false),
                 accent = enumOrDefault(j.optString("accent"), HudAccent.PEARL_WHITE),
                 backdropHazePct = j.optInt("backdropHazePct", 0).coerceIn(0, 100),
                 layout = enumOrDefault(j.optString("layout"), HudLayout.PILL),
@@ -119,6 +174,7 @@ class LightGenStore(context: Context) {
             put("showTemp", settings.showTemp)
             put("showPower", settings.showPower)
             put("showGraph", settings.showGraph)
+            put("showPing", settings.showPing)
             put("accent", settings.accent.name)
             put("backdropHazePct", settings.backdropHazePct)
             put("layout", settings.layout.name)
@@ -174,10 +230,10 @@ class LightGenStore(context: Context) {
                             packageName = j.getString("packageName"),
                             appName = j.getString("appName"),
                             hiddenInVault = j.optBoolean("hiddenInVault", false),
-                            multiplierMode = enumOrDefault(j.optString("multiplierMode"), MultiplierMode.X3),
-                            customMultiplier = j.optDouble("customMultiplier", 2.5).toFloat(),
+                            multiplierMode = enumOrDefault(j.optString("multiplierMode"), MultiplierMode.X2),
+                            customMultiplier = j.optDouble("customMultiplier", 2.0).toFloat(),
                             flowScale = enumOrDefault(j.optString("flowScale"), FlowScaleOption.AUTO),
-                            sharpnessPct = j.optInt("sharpnessPct", 0),
+                            sharpnessPct = j.optInt("sharpnessPct", 50),
                             hdrVibrancePct = j.optInt("hdrVibrancePct", 0),
                             refreshRateLockHz = j.optInt("refreshRateLockHz", 0),
                             autoBoost = j.optBoolean("autoBoost", true),
@@ -260,17 +316,25 @@ class LightGenStore(context: Context) {
         prefs.edit().putBoolean(KEY_WIZARD_DONE, done).apply()
     }
 
+    fun getLastSeenVersionCode(): Int = prefs.getInt(KEY_LAST_SEEN_VERSION, 0)
+    fun setLastSeenVersionCode(code: Int) {
+        prefs.edit().putInt(KEY_LAST_SEEN_VERSION, code).apply()
+    }
+
     private inline fun <reified T : Enum<T>> enumOrDefault(name: String, fallback: T): T {
         return runCatching { enumValueOf<T>(name) }.getOrDefault(fallback)
     }
 
     companion object {
         private const val KEY_ENGINE = "engine_settings"
+        private const val KEY_RECORDER = "recorder_settings"
+        private const val KEY_SAFETY = "safety_settings"
         private const val KEY_BOOSTER = "booster_settings"
         private const val KEY_METRICS = "metrics_settings"
         private const val KEY_CROSSHAIR = "crosshair_settings"
         private const val KEY_GAMES = "game_profiles"
         private const val KEY_SESSIONS = "session_reports"
         private const val KEY_WIZARD_DONE = "wizard_done"
+        private const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
     }
 }
