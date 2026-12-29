@@ -21,9 +21,12 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.lightgen.app.MainActivity
 import com.lightgen.app.R
+import com.lightgen.app.data.LightGenConstants
 import com.lightgen.app.data.LightGenStore
 import com.lightgen.app.engine.NativeEngineBridge
 import com.lightgen.app.engine.TelemetryCollector
+import com.lightgen.app.recorder.LightGenRecorderService
+import com.lightgen.app.recorder.ProjectionConsentActivity
 import com.lightgen.app.shell.BoosterManager
 import com.lightgen.app.shell.ShizukuBridge
 import kotlinx.coroutines.CoroutineScope
@@ -116,14 +119,20 @@ class LightGenOverlayService : Service() {
 
     private fun observeStateFlows() {
         scope.launch {
-            OverlayStateBus.engineSettings.collect { eng ->
+            OverlayStateBus.engineSettings.collect { rawEng ->
+                val eng = rawEng.effectivePolicyApplied(
+                    OverlayStateBus.probeInfo.value,
+                    OverlayStateBus.fairPlayActive.value
+                )
                 beaconView?.setArmed(eng.engineArmed)
                 NativeEngineBridge.updateConfig(
                     multiplier = eng.effectiveMultiplier,
                     flowScalePct = eng.flowScale.percent,
-                    effectiveFlowCap = 75,
+                    effectiveFlowCap = OverlayStateBus.probeInfo.value.recommendedAutoFlowCap,
                     sharpnessPct = eng.sharpnessPct,
-                    hdrVibrancePct = eng.hdrVibrancePct,
+                    hdrVibrancePct = if (eng.hdrVibranceEnabled) eng.hdrVibrancePct else 0,
+                    visualFilter = eng.visualFilter,
+                    lowLatencyMode = eng.lowLatencyEnabled,
                     paused = OverlayStateBus.isPaused.value
                 )
                 refreshOverlayViews()
@@ -141,6 +150,31 @@ class LightGenOverlayService : Service() {
                 refreshOverlayViews()
             }
         }
+        scope.launch {
+            OverlayStateBus.recorderStatus.collect {
+                refreshOverlayViews()
+            }
+        }
+        scope.launch {
+            OverlayStateBus.cleanGameplayMask.collect {
+                syncHudVisibility()
+                syncCrosshairLayout()
+                syncDockAndBeaconVisibility()
+            }
+        }
+        scope.launch {
+            OverlayStateBus.screenshotMask.collect {
+                syncHudVisibility()
+                syncCrosshairLayout()
+                syncDockAndBeaconVisibility()
+            }
+        }
+        scope.launch {
+            OverlayStateBus.fairPlayActive.collect {
+                syncCrosshairLayout()
+                refreshOverlayViews()
+            }
+        }
     }
 
     private fun startTelemetryAndAutoPauseLoop() {
@@ -152,7 +186,17 @@ class LightGenOverlayService : Service() {
                 val paused = !interactive || isLauncherOrHome
                 OverlayStateBus.publishPaused(paused)
 
-                val eng = OverlayStateBus.engineSettings.value
+                val safety = OverlayStateBus.safetySettings.value
+                val competitiveFg = fgPkg != null && fgPkg in LightGenConstants.COMPETITIVE_GAME_PACKAGES
+                val fairPlayNow = safety.fairPlayPureMode || (safety.autoFairPlayCompetitive && competitiveFg)
+                if (OverlayStateBus.fairPlayActive.value != fairPlayNow) {
+                    OverlayStateBus.publishFairPlayActive(fairPlayNow)
+                }
+
+                val eng = OverlayStateBus.engineSettings.value.effectivePolicyApplied(
+                    OverlayStateBus.probeInfo.value,
+                    fairPlayNow
+                )
                 if (!paused) {
                     val label = if (!fgPkg.isNullOrBlank()) {
                         BoosterManager.resolveAppLabel(this@LightGenOverlayService, fgPkg)
@@ -165,7 +209,8 @@ class LightGenOverlayService : Service() {
                     val snap = telemetryCollector.collectSnapshot(
                         multiplier = eng.effectiveMultiplier,
                         engineArmed = eng.engineArmed,
-                        activeAppLabel = label
+                        activeAppLabel = label,
+                        measurePing = OverlayStateBus.metricsSettings.value.showPing
                     )
                     OverlayStateBus.publishTelemetry(snap)
                     refreshOverlayViews()
@@ -189,6 +234,9 @@ class LightGenOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = dm.widthPixels - dp(30)
             y = dm.heightPixels / 3
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alpha = 0.99f
+            }
         }
         val view = EdgeBeaconView(
             context = this,
@@ -272,6 +320,17 @@ class LightGenOverlayService : Service() {
                     OverlayStateBus.publishBooster(updated)
                     refreshOverlayViews()
                 }
+            },
+            onToggleRecord = {
+                if (OverlayStateBus.recorderStatus.value.isRecording) {
+                    LightGenRecorderService.stopRecording(this)
+                } else {
+                    ProjectionConsentActivity.launch(this, ProjectionConsentActivity.MODE_RECORD)
+                }
+            },
+            onCleanScreenshot = {
+                hideCommandDock()
+                ProjectionConsentActivity.launch(this, ProjectionConsentActivity.MODE_SCREENSHOT)
             }
         )
         dockParams = params
@@ -335,15 +394,25 @@ class LightGenOverlayService : Service() {
 
     private fun syncHudVisibility() {
         mainHandler.post {
-            val show = OverlayStateBus.metricsSettings.value.hudEnabled && !OverlayStateBus.isPaused.value
+            val masked = OverlayStateBus.screenshotMask.value || OverlayStateBus.cleanGameplayMask.value
+            val show = OverlayStateBus.metricsSettings.value.hudEnabled && !OverlayStateBus.isPaused.value && !masked
             hudView?.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+        }
+    }
+
+    private fun syncDockAndBeaconVisibility() {
+        mainHandler.post {
+            val masked = OverlayStateBus.screenshotMask.value || OverlayStateBus.cleanGameplayMask.value
+            beaconView?.visibility = if (masked) android.view.View.GONE else android.view.View.VISIBLE
+            dockView?.visibility = if (OverlayStateBus.screenshotMask.value) android.view.View.GONE else android.view.View.VISIBLE
         }
     }
 
     private fun syncCrosshairLayout() {
         mainHandler.post {
             val cfg = OverlayStateBus.crosshairSettings.value
-            val show = cfg.enabled && !OverlayStateBus.isPaused.value
+            val masked = OverlayStateBus.screenshotMask.value || OverlayStateBus.cleanGameplayMask.value
+            val show = cfg.enabled && !OverlayStateBus.isPaused.value && !OverlayStateBus.fairPlayActive.value && !masked
             crosshairView?.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
             crosshairView?.updateSettings(cfg)
             crosshairParams?.let { p ->
@@ -356,14 +425,20 @@ class LightGenOverlayService : Service() {
 
     private fun refreshOverlayViews() {
         mainHandler.post {
-            val eng = OverlayStateBus.engineSettings.value
+            val fairPlay = OverlayStateBus.fairPlayActive.value
+            val eng = OverlayStateBus.engineSettings.value.effectivePolicyApplied(
+                OverlayStateBus.probeInfo.value,
+                fairPlay
+            )
             val met = OverlayStateBus.metricsSettings.value
             val ch = OverlayStateBus.crosshairSettings.value
             val bst = OverlayStateBus.boosterSettings.value
+            val rec = OverlayStateBus.recorderStatus.value
+            val probe = OverlayStateBus.probeInfo.value
             val snap = OverlayStateBus.telemetry.value
             val game = OverlayStateBus.activeGameLabel.value
             hudView?.updateState(met, snap)
-            dockView?.updateState(eng, met, ch, bst, snap, game)
+            dockView?.updateState(eng, met, ch, bst, rec, probe, fairPlay, snap, game)
         }
     }
 

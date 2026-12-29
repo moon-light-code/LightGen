@@ -4,6 +4,10 @@ import com.lightgen.app.data.BoosterSettings
 import com.lightgen.app.data.CrosshairSettings
 import com.lightgen.app.data.EngineSettings
 import com.lightgen.app.data.MetricsSettings
+import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.RecorderSettings
+import com.lightgen.app.data.RecorderStatus
+import com.lightgen.app.data.SafetySettings
 import com.lightgen.app.data.TelemetrySnapshot
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +29,27 @@ object OverlayStateBus {
 
     private val _boosterSettings = MutableStateFlow(BoosterSettings())
     val boosterSettings: StateFlow<BoosterSettings> = _boosterSettings.asStateFlow()
+
+    private val _recorderSettings = MutableStateFlow(RecorderSettings())
+    val recorderSettings: StateFlow<RecorderSettings> = _recorderSettings.asStateFlow()
+
+    private val _recorderStatus = MutableStateFlow(RecorderStatus())
+    val recorderStatus: StateFlow<RecorderStatus> = _recorderStatus.asStateFlow()
+
+    private val _safetySettings = MutableStateFlow(SafetySettings())
+    val safetySettings: StateFlow<SafetySettings> = _safetySettings.asStateFlow()
+
+    private val _probeInfo = MutableStateFlow(ProbeInfo())
+    val probeInfo: StateFlow<ProbeInfo> = _probeInfo.asStateFlow()
+
+    private val _fairPlayActive = MutableStateFlow(false)
+    val fairPlayActive: StateFlow<Boolean> = _fairPlayActive.asStateFlow()
+
+    private val _cleanGameplayMask = MutableStateFlow(false)
+    val cleanGameplayMask: StateFlow<Boolean> = _cleanGameplayMask.asStateFlow()
+
+    private val _screenshotMask = MutableStateFlow(false)
+    val screenshotMask: StateFlow<Boolean> = _screenshotMask.asStateFlow()
 
     private val _telemetry = MutableStateFlow(TelemetrySnapshot())
     val telemetry: StateFlow<TelemetrySnapshot> = _telemetry.asStateFlow()
@@ -52,6 +77,34 @@ object OverlayStateBus {
 
     fun publishBooster(settings: BoosterSettings) {
         _boosterSettings.value = settings
+    }
+
+    fun publishRecorderSettings(settings: RecorderSettings) {
+        _recorderSettings.value = settings
+    }
+
+    fun publishRecorderStatus(status: RecorderStatus) {
+        _recorderStatus.value = status
+    }
+
+    fun publishSafetySettings(settings: SafetySettings) {
+        _safetySettings.value = settings
+    }
+
+    fun publishProbeInfo(probe: ProbeInfo) {
+        _probeInfo.value = probe
+    }
+
+    fun publishFairPlayActive(active: Boolean) {
+        _fairPlayActive.value = active
+    }
+
+    fun publishCleanGameplayMask(hide: Boolean) {
+        _cleanGameplayMask.value = hide
+    }
+
+    fun publishScreenshotMask(hide: Boolean) {
+        _screenshotMask.value = hide
     }
 
     fun publishTelemetry(snapshot: TelemetrySnapshot) {

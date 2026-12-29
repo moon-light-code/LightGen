@@ -73,6 +73,7 @@ class MetricsHudView(
         if (settings.showGpu) items += "GPU" to if (telemetry.gpuPct > 0) "${telemetry.gpuPct}%" else "--"
         if (settings.showTemp) items += "TMP" to "${telemetry.tempC}\u00B0"
         if (settings.showPower) items += "PWR" to String.format("%.1fW", telemetry.powerW)
+        if (settings.showPing) items += "PNG" to if (telemetry.pingMs > 0) "${telemetry.pingMs}ms" else "--"
         return items
     }
 
