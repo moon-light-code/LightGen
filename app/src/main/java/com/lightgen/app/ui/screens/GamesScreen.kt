@@ -21,14 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -53,8 +51,11 @@ import androidx.compose.ui.unit.sp
 import com.lightgen.app.data.FlowScaleOption
 import com.lightgen.app.data.GameProfile
 import com.lightgen.app.data.InstalledAppInfo
+import com.lightgen.app.data.LightGenConstants
 import com.lightgen.app.data.MultiplierMode
+import com.lightgen.app.data.SafetySettings
 import com.lightgen.app.data.SessionReport
+import com.lightgen.app.ui.components.HairlineDivider
 import com.lightgen.app.ui.components.ObsidianToggle
 import com.lightgen.app.ui.components.SectionEyebrow
 import com.lightgen.app.ui.theme.LightGenColors
@@ -70,6 +71,7 @@ fun GamesScreen(
     profiles: List<GameProfile>,
     sessions: List<SessionReport>,
     installedApps: List<InstalledAppInfo>,
+    safetySettings: SafetySettings,
     onAddGame: (InstalledAppInfo) -> Unit,
     onUpdateProfile: (GameProfile) -> Unit,
     onRemoveProfile: (String) -> Unit,
@@ -82,6 +84,7 @@ fun GamesScreen(
 
     val libraryGames = profiles.filter { !it.hiddenInVault }
     val vaultGames = profiles.filter { it.hiddenInVault }
+    val fairPlayLocked = safetySettings.fairPlayPureMode
 
     LazyColumn(
         modifier = Modifier
@@ -95,30 +98,33 @@ fun GamesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    SectionEyebrow("LAUNCHER & PROFILES")
+                    SectionEyebrow("GAMES")
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Games & Vault",
+                        text = "Library",
                         color = LightGenColors.PearlWhite,
-                        fontSize = 24.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(LightGenColors.PearlWhite)
                         .clickable { showAddPicker = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, tint = LightGenColors.DarkInk, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add", color = LightGenColors.DarkInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Add", color = LightGenColors.DarkInk, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            SectionEyebrow("TITLES", "${libraryGames.size} in library")
+            HairlineDivider()
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,13 +167,18 @@ fun GamesScreen(
                     }
                 } else {
                     items(libraryGames, key = { it.packageName }) { profile ->
+                        val isCompetitive = profile.packageName in LightGenConstants.COMPETITIVE_GAME_PACKAGES
                         GameProfileCard(
                             profile = profile,
+                            fairPlayBadge = fairPlayLocked || (safetySettings.autoFairPlayCompetitive && isCompetitive),
                             onPlay = { onLaunchGame(profile) },
                             onEdit = { editingProfile = profile },
-                            onToggleVault = { onUpdateProfile(profile.copy(hiddenInVault = true)) }
+                            onToggleVault = {
+                                if (!fairPlayLocked) onUpdateProfile(profile.copy(hiddenInVault = true))
+                            },
+                            vaultDisabled = fairPlayLocked
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
             }
@@ -180,7 +191,11 @@ fun GamesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Private LightGen Vault hides app icons from your home screen while keeping saves intact.",
+                            text = if (fairPlayLocked) {
+                                "Vault hiding is locked off while Fair-Play Pure Display Mode is active."
+                            } else {
+                                "Private LightGen Vault hides app icons from your home screen while keeping saves intact."
+                            },
                             color = LightGenColors.MutedText,
                             fontSize = 12.sp,
                             modifier = Modifier.weight(1f)
@@ -205,18 +220,20 @@ fun GamesScreen(
                     item {
                         EmptyGamesCard(
                             title = "Private Vault is empty",
-                            subtitle = "Tap the lock icon on any game profile to move it into your private LightGen Vault."
+                            subtitle = "Use the profile editor lock toggle on any game profile to move it into your private LightGen Vault."
                         )
                     }
                 } else {
                     items(vaultGames, key = { it.packageName }) { profile ->
                         GameProfileCard(
                             profile = profile,
+                            fairPlayBadge = fairPlayLocked,
                             onPlay = { onLaunchGame(profile) },
                             onEdit = { editingProfile = profile },
-                            onToggleVault = { onUpdateProfile(profile.copy(hiddenInVault = false)) }
+                            onToggleVault = { onUpdateProfile(profile.copy(hiddenInVault = false)) },
+                            vaultDisabled = false
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
             }
@@ -279,6 +296,7 @@ fun GamesScreen(
     editingProfile?.let { current ->
         ProfileEditorDialog(
             profile = current,
+            vaultDisabled = fairPlayLocked,
             onDismiss = { editingProfile = null },
             onSave = { updated ->
                 onUpdateProfile(updated)
@@ -295,6 +313,8 @@ fun GamesScreen(
 @Composable
 private fun GameProfileCard(
     profile: GameProfile,
+    fairPlayBadge: Boolean,
+    vaultDisabled: Boolean,
     onPlay: () -> Unit,
     onEdit: () -> Unit,
     onToggleVault: () -> Unit
@@ -310,10 +330,7 @@ private fun GameProfileCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(LightGenColors.ObsidianSurface)
-            .border(1.dp, LightGenColors.ObsidianBorder, RoundedCornerShape(20.dp))
-            .padding(14.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (iconBitmap != null) {
@@ -321,13 +338,13 @@ private fun GameProfileCard(
                 bitmap = iconBitmap,
                 contentDescription = profile.appName,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF1D1F26)),
                 contentAlignment = Alignment.Center
@@ -335,33 +352,32 @@ private fun GameProfileCard(
                 Text(profile.appName.take(1).uppercase(), color = LightGenColors.PearlWhite, fontWeight = FontWeight.Bold)
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = profile.appName,
                 color = LightGenColors.PearlWhite,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
-            val hzTag = if (profile.refreshRateLockHz > 0) "${profile.refreshRateLockHz}Hz" else "Auto Hz"
+            val fpTag = if (fairPlayBadge) " \u00B7 FAIR-PLAY" else ""
             Text(
-                text = "${profile.multiplierMode.label} \u00B7 ${profile.flowScale.label} \u00B7 $hzTag",
+                text = "${profile.multiplierMode.label}$fpTag",
                 color = LightGenColors.MutedText,
                 fontSize = 12.sp
             )
         }
-        IconButton(onClick = onToggleVault, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = if (profile.hiddenInVault) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                contentDescription = "Vault",
-                tint = LightGenColors.MutedText,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF14151A))
+                .clickable(onClick = onEdit),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 imageVector = Icons.Outlined.Tune,
                 contentDescription = "Edit Profile",
@@ -369,18 +385,16 @@ private fun GameProfileCard(
                 modifier = Modifier.size(18.dp)
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
-        Row(
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(LightGenColors.PearlWhite)
                 .clickable(onClick = onPlay)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = LightGenColors.DarkInk, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(3.dp))
-            Text("Play", color = LightGenColors.DarkInk, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("LAUNCH", color = LightGenColors.DarkInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
         }
     }
 }
@@ -429,6 +443,7 @@ private fun SessionReportCard(report: SessionReport) {
 @Composable
 private fun ProfileEditorDialog(
     profile: GameProfile,
+    vaultDisabled: Boolean,
     onDismiss: () -> Unit,
     onSave: (GameProfile) -> Unit,
     onDelete: () -> Unit
@@ -490,6 +505,17 @@ private fun ProfileEditorDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Enable Crosshair", color = LightGenColors.PearlWhite, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
                     ObsidianToggle(draft.crosshairEnabled) { draft = draft.copy(crosshairEnabled = it) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (vaultDisabled) "Hide in Vault (Locked by Fair-Play)" else "Hide in Private Vault",
+                        color = LightGenColors.PearlWhite,
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ObsidianToggle(draft.hiddenInVault && !vaultDisabled) {
+                        if (!vaultDisabled) draft = draft.copy(hiddenInVault = it)
+                    }
                 }
             }
         },

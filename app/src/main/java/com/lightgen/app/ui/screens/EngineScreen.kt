@@ -20,10 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +36,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lightgen.app.data.EngineSettings
 import com.lightgen.app.data.FlowScaleOption
+import com.lightgen.app.data.HardwareTier
 import com.lightgen.app.data.MultiplierMode
 import com.lightgen.app.data.ProbeInfo
+import com.lightgen.app.data.RecorderAudioSource
+import com.lightgen.app.data.RecorderCodec
+import com.lightgen.app.data.RecorderFps
+import com.lightgen.app.data.RecorderFpsSource
+import com.lightgen.app.data.RecorderResolution
+import com.lightgen.app.data.RecorderSettings
 import com.lightgen.app.data.TelemetrySnapshot
+import com.lightgen.app.data.VisualFilter
 import com.lightgen.app.ui.components.ApertureHeroDisc
 import com.lightgen.app.ui.components.HairlineDivider
 import com.lightgen.app.ui.components.ObsidianToggle
@@ -48,13 +57,18 @@ import com.lightgen.app.ui.theme.LightGenColors
 @Composable
 fun EngineScreen(
     settings: EngineSettings,
+    recorderSettings: RecorderSettings,
     probe: ProbeInfo,
     telemetry: TelemetrySnapshot,
     supportedRefreshRates: List<Int>,
+    fairPlayActive: Boolean,
     onUpdateSettings: (EngineSettings) -> Unit,
+    onUpdateRecorderSettings: (RecorderSettings) -> Unit,
     onToggleArmEngine: () -> Unit,
     onOpenCompatibilityModal: () -> Unit
 ) {
+    val effective = settings.effectivePolicyApplied(probe, fairPlayActive)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -64,13 +78,13 @@ fun EngineScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ApertureHeroDisc(
-            armed = settings.engineArmed,
-            multiplierFactor = settings.effectiveMultiplier
+            armed = effective.engineArmed,
+            multiplierFactor = effective.effectiveMultiplier
         )
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = if (settings.engineArmed) "OPTICAL SYNTHESIS \u00B7 ARMED" else "OPTICAL SYNTHESIS \u00B7 READY",
+            text = if (effective.engineArmed) "OPTICAL SYNTHESIS \u00B7 ARMED" else "OPTICAL SYNTHESIS \u00B7 READY",
             color = Color(0xFF7D818B),
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
@@ -79,13 +93,13 @@ fun EngineScreen(
 
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = settings.multiplierDisplay,
+            text = effective.multiplierDisplay,
             color = LightGenColors.PearlWhite,
             fontSize = 52.sp,
             fontWeight = FontWeight.Light
         )
 
-        val fpsPart = if (settings.engineArmed && telemetry.fps > 0) "${telemetry.fps} FPS" else "-- FPS"
+        val fpsPart = if (effective.engineArmed && telemetry.fps > 0) "${telemetry.fps} FPS" else "- - FPS"
         Text(
             text = "$fpsPart \u00B7 ${probe.gpuRenderer}",
             color = LightGenColors.MutedText,
@@ -96,7 +110,7 @@ fun EngineScreen(
 
         Spacer(modifier = Modifier.height(22.dp))
         PearlButton(
-            text = if (settings.engineArmed) "Disarm Engine" else "Arm Engine",
+            text = if (effective.engineArmed) "Disarm Engine" else "Arm Engine",
             onClick = onToggleArmEngine
         )
 
@@ -116,14 +130,24 @@ fun EngineScreen(
                     .background(LightGenColors.PearlWhite)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "${probe.gpuRenderer} \u00B7 ${probe.vulkanLabel}",
-                color = LightGenColors.MutedText,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = probe.gpuRenderer,
+                    color = LightGenColors.PearlWhite,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val latencyStr = if (probe.probeLatencyMs >= 0.0) {
+                    String.format(" \u00B7 %.1f ms", probe.probeLatencyMs)
+                } else ""
+                Text(
+                    text = "${probe.vulkanLabel}$latencyStr",
+                    color = LightGenColors.MutedText,
+                    fontSize = 12.sp
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = probe.verdict.title,
@@ -141,7 +165,12 @@ fun EngineScreen(
 
         HairlineDivider()
 
-        SectionEyebrow("FRAME GENERATION", settings.multiplierDisplay)
+        val fgRightLabel = when {
+            probe.isFrameGenBlocked -> "Blocked"
+            probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY -> "${effective.multiplierDisplay} (2\u00D7 cap)"
+            else -> effective.multiplierDisplay
+        }
+        SectionEyebrow("FRAME GENERATION", fgRightLabel)
         Spacer(modifier = Modifier.height(12.dp))
 
         Row(
@@ -151,35 +180,60 @@ fun EngineScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             MultiplierMode.entries.forEach { mode ->
-                val selected = settings.multiplierMode == mode
+                val blockedChip = probe.isFrameGenBlocked && mode != MultiplierMode.OFF
+                val cappedLowEnd = (probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY) && mode == MultiplierMode.X3
+                val locked = blockedChip || cappedLowEnd
+                val selected = effective.multiplierMode == mode && !locked
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
                         .clip(RoundedCornerShape(21.dp))
                         .background(if (selected) LightGenColors.PearlWhite else Color.Transparent)
-                        .clickable { onUpdateSettings(settings.copy(multiplierMode = mode)) },
+                        .clickable(enabled = !locked) {
+                            onUpdateSettings(settings.copy(multiplierMode = mode))
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = mode.label,
-                        color = if (selected) LightGenColors.DarkInk else LightGenColors.MutedText,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = mode.label,
+                            color = when {
+                                selected -> LightGenColors.DarkInk
+                                locked -> Color(0xFF454952)
+                                else -> LightGenColors.MutedText
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        if (locked) {
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF565A64), modifier = Modifier.size(11.dp))
+                        }
+                    }
                 }
             }
         }
 
-        if (settings.multiplierMode == MultiplierMode.CUSTOM) {
+        if (probe.isFrameGenBlocked) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Frame-Gen Blocker: ${probe.frameGenBlockedReason}",
+                color = LightGenColors.MutedText,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else if (effective.multiplierMode == MultiplierMode.CUSTOM) {
             Spacer(modifier = Modifier.height(8.dp))
+            val maxMult = if (probe.isLowEndCapped2x || probe.tier == HardwareTier.ECONOMY) 2.0f else 3.0f
             Slider(
-                value = settings.customMultiplier,
+                value = effective.customMultiplier.coerceAtMost(maxMult),
                 onValueChange = { raw ->
-                    val snapped = ((raw * 10f).toInt() / 10f).coerceIn(1.0f, 3.0f)
+                    val snapped = ((raw * 10f).toInt() / 10f).coerceIn(1.0f, maxMult)
                     onUpdateSettings(settings.copy(customMultiplier = snapped))
                 },
-                valueRange = 1.0f..3.0f,
+                valueRange = 1.0f..maxMult,
                 colors = SliderDefaults.colors(
                     thumbColor = LightGenColors.PearlWhite,
                     activeTrackColor = LightGenColors.PearlWhite,
@@ -188,14 +242,41 @@ fun EngineScreen(
             )
         }
 
-        if (!settings.thermalBannerDismissed && settings.multiplierMode != MultiplierMode.OFF) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Competitive Low Latency",
+                    color = LightGenColors.PearlWhite,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Trims SurfaceFlinger queue \u00B7 best with 2\u00D7 from 60 FPS for gyro/FPS",
+                    color = LightGenColors.DimText,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            ObsidianToggle(
+                checked = effective.lowLatencyEnabled,
+                onCheckedChange = { onUpdateSettings(settings.copy(lowLatencyEnabled = it)) }
+            )
+        }
+
+        if (!effective.thermalBannerDismissed && effective.multiplierMode != MultiplierMode.OFF) {
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${settings.multiplierDisplay} increases heat, battery use, and adds ~1 frame of input latency. Use a phone cooler.",
+                    text = "${effective.multiplierDisplay} increases heat & battery draw. Pair with a phone cooler and keep OEM overlays OFF.",
                     color = LightGenColors.MutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -217,7 +298,7 @@ fun EngineScreen(
 
         HairlineDivider()
 
-        SectionEyebrow("FLOW SCALE", settings.flowScale.label)
+        SectionEyebrow("FLOW SCALE", effective.flowScale.label)
         Spacer(modifier = Modifier.height(14.dp))
 
         FlowScaleOption.entries.chunked(4).forEach { rowOpts ->
@@ -228,29 +309,13 @@ fun EngineScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 rowOpts.forEach { opt ->
-                    val selected = settings.flowScale == opt
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onUpdateSettings(settings.copy(flowScale = opt)) }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = opt.label,
-                            color = if (selected) LightGenColors.PearlWhite else LightGenColors.MutedText,
-                            fontSize = 13.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                        Spacer(modifier = Modifier.height(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(if (selected) 24.dp else 0.dp)
-                                .height(2.dp)
-                                .background(LightGenColors.PearlWhite)
-                        )
-                    }
+                    UnderlinedChipItem(
+                        label = opt.label,
+                        selected = effective.flowScale == opt,
+                        locked = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onUpdateSettings(settings.copy(flowScale = opt)) }
+                    )
                 }
             }
         }
@@ -269,24 +334,175 @@ fun EngineScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         SliderSettingRow(
-            title = "Spatial Sharpness",
-            valueLabel = "${settings.sharpnessPct}%",
-            value = settings.sharpnessPct.toFloat(),
+            title = "Spatial sharpness",
+            valueLabel = "${effective.sharpnessPct}%",
+            value = effective.sharpnessPct.toFloat(),
             range = 0f..100f
         ) { onUpdateSettings(settings.copy(sharpnessPct = it.toInt())) }
 
         Spacer(modifier = Modifier.height(8.dp))
-        SliderSettingRow(
-            title = "HDR Color Vibrance",
-            valueLabel = "${settings.hdrVibrancePct}%",
-            value = settings.hdrVibrancePct.toFloat(),
-            range = 0f..100f
-        ) { onUpdateSettings(settings.copy(hdrVibrancePct = it.toInt())) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "HDR vibrance",
+                    color = if (effective.hdrVibranceEnabled) LightGenColors.PearlWhite else Color(0xFF6B6F79),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                ObsidianToggle(
+                    checked = effective.hdrVibranceEnabled,
+                    onCheckedChange = { onUpdateSettings(settings.copy(hdrVibranceEnabled = it)) }
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "${effective.hdrVibrancePct}%",
+                    color = LightGenColors.PearlWhite,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Slider(
+                value = effective.hdrVibrancePct.toFloat(),
+                enabled = effective.hdrVibranceEnabled,
+                onValueChange = { onUpdateSettings(settings.copy(hdrVibrancePct = it.toInt())) },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(
+                    thumbColor = LightGenColors.PearlWhite,
+                    activeTrackColor = LightGenColors.PearlWhite,
+                    inactiveTrackColor = Color(0xFF282A32),
+                    disabledThumbColor = Color(0xFF4D515B),
+                    disabledActiveTrackColor = Color(0xFF353842),
+                    disabledInactiveTrackColor = Color(0xFF1F2128)
+                )
+            )
+        }
 
+        Spacer(modifier = Modifier.height(10.dp))
+        SectionEyebrow(
+            "VISUAL FILTER",
+            if (fairPlayActive && effective.visualFilter == VisualFilter.OFF) "Off \u00B7 Fair-Play" else effective.visualFilter.displayName
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        VisualFilter.entries.chunked(4).forEach { rowFilters ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                rowFilters.forEach { vf ->
+                    val lockedByFp = fairPlayActive && vf.isTactical
+                    UnderlinedChipItem(
+                        label = vf.shortLabel,
+                        selected = effective.visualFilter == vf && !lockedByFp,
+                        locked = lockedByFp,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (!lockedByFp) {
+                                onUpdateSettings(settings.copy(visualFilter = vf))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        HairlineDivider()
+
+        SectionEyebrow("SCREEN RECORDER DEFAULTS")
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Row 1: 480P, 720P, 1080P, NATIVE
+        Row(modifier = Modifier.fillMaxWidth()) {
+            RecorderResolution.entries.forEach { res ->
+                UnderlinedChipItem(
+                    label = res.label,
+                    selected = recorderSettings.resolution == res,
+                    locked = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateRecorderSettings(recorderSettings.copy(resolution = res)) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 2: 30, 60, 90, 120, H.264, H.265
+        Row(modifier = Modifier.fillMaxWidth()) {
+            RecorderFps.entries.forEach { fps ->
+                UnderlinedChipItem(
+                    label = fps.label,
+                    selected = recorderSettings.fps == fps,
+                    locked = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateRecorderSettings(recorderSettings.copy(fps = fps)) }
+                )
+            }
+            RecorderCodec.entries.forEach { codec ->
+                UnderlinedChipItem(
+                    label = codec.label,
+                    selected = recorderSettings.codec == codec,
+                    locked = false,
+                    modifier = Modifier.weight(1.25f),
+                    onClick = { onUpdateRecorderSettings(recorderSettings.copy(codec = codec)) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 3: LG-FG FPS / ORIGINAL
+        Row(modifier = Modifier.fillMaxWidth()) {
+            RecorderFpsSource.entries.forEach { src ->
+                UnderlinedChipItem(
+                    label = src.label,
+                    selected = recorderSettings.fpsSource == src,
+                    locked = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateRecorderSettings(recorderSettings.copy(fpsSource = src)) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Row 4: GAME / MIC / BOTH / MUTE
+        Row(modifier = Modifier.fillMaxWidth()) {
+            RecorderAudioSource.entries.forEach { audio ->
+                UnderlinedChipItem(
+                    label = audio.label,
+                    selected = recorderSettings.audioSource == audio,
+                    locked = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateRecorderSettings(recorderSettings.copy(audioSource = audio)) }
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Clean gameplay (hide HUD in recording)",
+                color = LightGenColors.PearlWhite,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            ObsidianToggle(
+                checked = recorderSettings.cleanGameplayHideHud,
+                onCheckedChange = {
+                    onUpdateRecorderSettings(recorderSettings.copy(cleanGameplayHideHud = it))
+                }
+            )
+        }
+
+        HairlineDivider()
+
         SectionEyebrow(
             "REFRESH-RATE LOCK",
-            if (settings.refreshRateLockHz == 0) "AUTO" else "${settings.refreshRateLockHz} Hz"
+            if (effective.refreshRateLockHz == 0) "AUTO" else "${effective.refreshRateLockHz} Hz"
         )
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -296,7 +512,7 @@ fun EngineScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             refreshChoices.take(5).forEach { hz ->
-                val selected = settings.refreshRateLockHz == hz
+                val selected = effective.refreshRateLockHz == hz
                 val label = if (hz == 0) "AUTO" else "$hz"
                 Box(
                     modifier = Modifier
@@ -322,17 +538,63 @@ fun EngineScreen(
 
         SectionEyebrow("FOCUS SHIELD")
         Spacer(modifier = Modifier.height(12.dp))
-        ToggleRow("Gaming Do Not Disturb", "Silence alerts while a game is active", settings.focusDnd) {
+        ToggleRow("Gaming Do Not Disturb", "Silence alerts while a game is active", effective.focusDnd) {
             onUpdateSettings(settings.copy(focusDnd = it))
         }
         Spacer(modifier = Modifier.height(12.dp))
-        ToggleRow("Auto-Brightness Lock", "Prevent sudden screen dimming mid-match", settings.focusBrightnessLock) {
+        ToggleRow("Auto-Brightness Lock", "Prevent sudden screen dimming mid-match", effective.focusBrightnessLock) {
             onUpdateSettings(settings.copy(focusBrightnessLock = it))
         }
         Spacer(modifier = Modifier.height(12.dp))
-        ToggleRow("Mistouch Guard", "Keep edge triggers clear of game touch zones", settings.mistouchGuard) {
-            onUpdateSettings(settings.copy(mistouchGuard = it))
+        ToggleRow(
+            "Mistouch Guard",
+            if (fairPlayActive) "Locked off in Fair-Play Mode" else "Keep edge triggers clear of game touch zones",
+            effective.mistouchGuard
+        ) {
+            if (!fairPlayActive) onUpdateSettings(settings.copy(mistouchGuard = it))
         }
+    }
+}
+
+@Composable
+private fun UnderlinedChipItem(
+    label: String,
+    selected: Boolean,
+    locked: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !locked, onClick = onClick)
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                color = when {
+                    selected -> LightGenColors.PearlWhite
+                    locked -> Color(0xFF474A54)
+                    else -> LightGenColors.MutedText
+                },
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1
+            )
+            if (locked) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF565A64), modifier = Modifier.size(10.dp))
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .width(if (selected) 26.dp else 0.dp)
+                .height(2.dp)
+                .background(LightGenColors.PearlWhite)
+        )
     }
 }
 
